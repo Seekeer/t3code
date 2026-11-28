@@ -324,14 +324,22 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       }),
   );
 
-  it.effect("sends nothing on a CI runner unless the environment opts in", () =>
+  it.effect("sends nothing unless the environment opts in, on CI or not", () =>
     Effect.gen(function* () {
-      const onCi = (telemetryEnv: Parameters<typeof analyticsLayerWith>[2]) =>
+      const sendWith = (
+        hostEnv: NodeJS.ProcessEnv,
+        telemetryEnv: Parameters<typeof analyticsLayerWith>[2],
+      ) =>
         sendFor(1, respondWithStatus(204), recordTwentyEvents, undefined, telemetryEnv).pipe(
-          Effect.provideService(HostProcess.Environment, { GITHUB_ACTIONS: "true" }),
+          Effect.provideService(HostProcess.Environment, hostEnv),
         );
-      assert.deepEqual(yield* onCi({}), []);
-      assert.equal((yield* onCi({ T3CODE_TELEMETRY_ENABLED: true })).length, 1);
+      assert.deepEqual(yield* sendWith({}, {}), []);
+      assert.deepEqual(yield* sendWith({ GITHUB_ACTIONS: "true" }, {}), []);
+      assert.equal((yield* sendWith({}, { T3CODE_TELEMETRY_ENABLED: true })).length, 1);
+      assert.equal(
+        (yield* sendWith({ GITHUB_ACTIONS: "true" }, { T3CODE_TELEMETRY_ENABLED: true })).length,
+        1,
+      );
     }),
   );
 
