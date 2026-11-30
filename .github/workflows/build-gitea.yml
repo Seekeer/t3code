@@ -83,12 +83,20 @@ jobs:
           $tag = "build-$short"
           $exe = Get-ChildItem release\*.exe | Select-Object -First 1
           if ($null -eq $exe) { Write-Error "No installer in release\"; exit 1 }
+          # Every build of one package.json version has the same file name, so the
+          # Moscow build date goes into it: T3-Code-0.1.12-2026-11-29_0221-x64.exe.
+          $msk = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, "Russian Standard Time")
+          $stamp = $msk.ToString("yyyy-MM-dd_HHmm")
+          $dated = $exe.Name -replace '-(x64|arm64)\.exe$', "-$stamp-`$1.exe"
+          if ($dated -eq $exe.Name) { Write-Error "Unexpected installer name $($exe.Name)"; exit 1 }
+          $exe = Rename-Item $exe.FullName $dated -PassThru
+          Write-Host "Installer: $($exe.Name)"
           gh release view $tag --repo "${{ github.repository }}" *> $null
           if ($LASTEXITCODE -eq 0) {
             Write-Host "Release $tag already exists; uploading assets."
           } else {
             gh release create $tag --repo "${{ github.repository }}" --target $sha `
-              --title "Build $short" --notes "Windows x64 installer built from ${sha}." --latest=false
+              --title "Build $($msk.ToString('yyyy-MM-dd HH:mm')) MSK ($short)" --notes "Windows x64 installer built from ${sha}." --latest=false
           }
           gh release upload $tag $exe.FullName --repo "${{ github.repository }}" --clobber
 
