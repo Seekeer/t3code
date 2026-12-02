@@ -32,6 +32,7 @@ import {
   sortScopedProjectsForSidebar,
   sortSidebarV2ProjectGroups,
   filterSidebarV2VisibleThreads,
+  filterSidebarRowCandidates,
   shouldNavigateAfterThreadPark,
   type SidebarListItem,
   type SidebarListMarker,
@@ -884,6 +885,41 @@ describe("filterSidebarV2VisibleThreads", () => {
     expect(ids(null, null)).toEqual(["ui-bug", "backend", "other-ui", "untagged"]);
     expect(ids(null, ["bug", "backend"])).toEqual(["ui-bug", "backend"]);
     expect(ids(["web"], ["ui"])).toEqual(["ui-bug"]);
+  });
+});
+
+describe("filterSidebarRowCandidates", () => {
+  it("keeps eligible children while respecting tags, projects and hidden thread kinds", () => {
+    const root = makeThreadFixture();
+    const child = {
+      ...root,
+      id: ThreadId.make("child"),
+      lineage: {
+        ...root.lineage,
+        parentThreadId: root.id,
+        relationshipToParent: "subagent" as const,
+      },
+      source: { ...root.source, tags: ["ui"] },
+    };
+    const candidates = [
+      child,
+      { ...child, id: ThreadId.make("side"), lineage: { ...child.lineage, sideChat: true } },
+      { ...child, id: ThreadId.make("step"), lineage: { ...child.lineage, workflowStep: true } },
+      { ...child, id: ThreadId.make("untagged"), source: { ...child.source, tags: [] } },
+    ];
+    expect(
+      filterSidebarRowCandidates(candidates, null, new Set(), new Set(["ui"])).map((t) => t.id),
+    ).toEqual(["child"]);
+    expect(filterSidebarRowCandidates(candidates, new Set(["other:project"]), new Set())).toEqual(
+      [],
+    );
+    expect(
+      filterSidebarRowCandidates(
+        [child],
+        null,
+        new Set([threadKey({ environmentId: child.environmentId, threadId: child.id })]),
+      ),
+    ).toEqual([]);
   });
 });
 

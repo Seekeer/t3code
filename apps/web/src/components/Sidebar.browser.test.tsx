@@ -32,6 +32,7 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { useUiStateStore } from "../uiStateStore";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SidebarProvider } from "./ui/sidebar";
@@ -492,6 +493,86 @@ describe("sidebar thread menu", () => {
     await userEvent.click(row, { button: "right" });
     await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(2));
     expect(show.mock.lastCall?.[2]).toBe("mouse");
+  });
+});
+
+describe("nested conversation branches", () => {
+  it.each([
+    { relationship: "fork", state: "snoozed", action: "unsnooze" },
+    { relationship: "subagent", state: "snoozed", action: "unsnooze" },
+    { relationship: "subagent", state: "settled", action: "unsettle" },
+  ] as const)("expands a $state $relationship and offers $action in its menu", async (scenario) => {
+    using _drafts = isolateComposerDrafts();
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: false });
+    const previousUi = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(previousUi, true));
+    const activeProject = project("nested");
+    const root = { ...threadShell(activeProject.id, 0), snoozedUntil: "2099-01-01T00:00:00.000Z" };
+    const child = {
+      ...threadShell(activeProject.id, 1),
+      snoozedUntil: scenario.state === "snoozed" ? root.snoozedUntil : null,
+      settledOverride: scenario.state === "settled" ? ("settled" as const) : null,
+      lineage: {
+        rootThreadId: root.id,
+        parentThreadId: root.id,
+        relationshipToParent: scenario.relationship,
+      },
+    };
+    useUiStateStore.getState().setThreadLineageExpanded(`${root.environmentId}:${root.id}`, false);
+    const threadRef = scopeThreadRef(root.environmentId, root.id);
+    const show = vi.fn().mockResolvedValue(null);
+    vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([root, child]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          root.environmentId,
+          {
+            shellThreadFamilies: false,
+            environment: { capabilities: {} },
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: null,
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn(),
+      routeDraftId: null,
+      routeThreadRef: threadRef,
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/local/thread-0" },
+    );
+    const shelf = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="shelf:snoozed"]',
+    )!;
+    if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
+    const parent = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="local:thread-0"]',
+    )!;
+    parent.focus();
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+    const childRow = screen.getByText("Thread 1").first();
+    await expect.element(childRow).toBeInTheDocument();
+    expect(document.activeElement?.getAttribute("data-sidebar-row")).toBe("local:thread-1");
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await vi.waitFor(() => expect(show).toHaveBeenCalled());
+    expect(JSON.stringify(show.mock.lastCall)).toContain(`"id":"${scenario.action}"`);
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+    await expect.element(childRow).not.toBeInTheDocument();
   });
 });
 
