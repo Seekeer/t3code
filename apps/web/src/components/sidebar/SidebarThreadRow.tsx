@@ -526,7 +526,6 @@ type SortableThreadRowProps = Omit<SidebarThreadRowProps, "sortable"> & {
   sortableId: string;
   sortableDisabled: boolean;
   contextDrag: boolean;
-  showInsertionMarker?: boolean;
   children?: ReactNode;
 };
 
@@ -544,33 +543,25 @@ function insertionMarkerClass(edge: "before" | "after" | undefined) {
 // sidebar body is new on every sidebar render, which rebuilt the bag and
 // re-rendered every memoized row with it.
 export function SortableThreadRow(props: SortableThreadRowProps) {
-  const { sortableId, sortableDisabled, contextDrag, showInsertionMarker, children, ...rowProps } =
-    props;
+  const { sortableId, sortableDisabled, contextDrag, insertionEdge, children, ...rowProps } = props;
   const grouped = rowProps.lineageExpanded != null;
   const canOperateThread = useEnvironmentScope(
     rowProps.thread.environmentId,
     AuthOrchestrationOperateScope,
   );
-  const { activeIndex, index, isOver, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({
-      id: sortableId,
-      disabled:
-        sortableDisabled || !canOperateThread
-          ? SIDEBAR_SORTABLE_DRAG_DISABLED
-          : SIDEBAR_SORTABLE_DRAG_ENABLED,
-      animateLayoutChanges: animateSidebarLayoutChanges,
-    });
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: sortableId,
+    disabled:
+      sortableDisabled || !canOperateThread
+        ? SIDEBAR_SORTABLE_DRAG_DISABLED
+        : SIDEBAR_SORTABLE_DRAG_ENABLED,
+    animateLayoutChanges: animateSidebarLayoutChanges,
+  });
   // dnd-kit memoizes each field but not the bag, so the memoized row would
   // rerender on every shell update without this.
   const layoutTransform = contextDrag ? null : transform;
   const layoutTransition = contextDrag && isDragging ? "transform 150ms ease-out" : transition;
   const dragging = isDragging && !contextDrag;
-  const insertionEdge =
-    showInsertionMarker && isOver && activeIndex >= 0 && activeIndex !== index
-      ? activeIndex < index
-        ? "after"
-        : "before"
-      : undefined;
   const groupStyle = grouped
     ? sortableStyle(layoutTransform, layoutTransition, dragging)
     : undefined;
@@ -627,14 +618,7 @@ export function SortableThreadRow(props: SortableThreadRowProps) {
 
 /** Nested rows can be moved into another branch, outside the sortable order. */
 export function NestedThreadRow(props: SortableThreadRowProps) {
-  const {
-    sortableId,
-    sortableDisabled,
-    contextDrag,
-    showInsertionMarker: _showInsertionMarker,
-    children: _children,
-    ...rowProps
-  } = props;
+  const { sortableId, sortableDisabled, contextDrag, children: _children, ...rowProps } = props;
   const thread =
     useThreadShell(scopeThreadRef(rowProps.thread.environmentId, rowProps.thread.id)) ??
     rowProps.thread;
@@ -885,7 +869,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const { revealRef } = props;
   const { setNodeRef: setNestingNode, isOver: isNestingTarget } = useDroppable({
     id: sidebarNestingTargetId(threadKey),
-    disabled: !props.nestingEnabled,
   });
   const rowRef = (row: HTMLElement | null) => {
     const stopReveal = row === null ? undefined : revealRef?.(row, threadKey);
@@ -1544,6 +1527,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               tabIndex={0}
               data-sidebar-row={threadKey}
               data-sidebar-parent={props.navigationParent}
+              data-sidebar-nesting-target={isNestingTarget || undefined}
               aria-expanded={lineageExpanded ?? undefined}
               aria-label={accessibility.label}
               aria-current={accessibility.current}
@@ -1764,6 +1748,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             tabIndex={0}
             data-sidebar-row={threadKey}
             data-sidebar-parent={props.navigationParent}
+            data-sidebar-nesting-target={isNestingTarget || undefined}
             aria-expanded={lineageExpanded ?? undefined}
             aria-label={accessibility.label}
             aria-current={accessibility.current}

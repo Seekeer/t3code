@@ -25,6 +25,7 @@ import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useProjects, useServerConfigs, useQuietThreadShells } from "../state/entities";
+import * as entities from "../state/entities";
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../state/environments";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -497,9 +498,9 @@ describe("sidebar thread menu", () => {
 });
 
 describe("nested conversation branches", () => {
-  it.each(["root", "nested"] as const)(
-    "keeps the target in place while dragging a %s thread into its nesting zone",
-    async (kind) => {
+  it.each(["before", "after", "nested"] as const)(
+    "keeps the target in place and applies the %s drop shown by the cue",
+    async (drop) => {
       using _drafts = isolateComposerDrafts();
       using stack = new DisposableStack();
       const style = document.createElement("style");
@@ -511,16 +512,16 @@ describe("nested conversation branches", () => {
       __setClientSettingsForTests({
         ...DEFAULT_CLIENT_SETTINGS,
         boringSidebarEnabled: false,
-        sidebarWorkingShelfEnabled: false,
+        sidebarWorkingShelfEnabled: true,
       });
       const previousUi = useUiStateStore.getState();
       stack.defer(() => useUiStateStore.setState(previousUi, true));
 
       const owner = project("drag-nesting");
-      const parent = threadShell(owner.id, 2);
+      const parent = threadShell(owner.id, 1);
       const sourceShell = threadShell(owner.id, 0);
       const source =
-        kind === "root"
+        drop !== "nested"
           ? sourceShell
           : {
               ...sourceShell,
@@ -530,9 +531,12 @@ describe("nested conversation branches", () => {
                 relationshipToParent: "fork" as const,
               },
             };
-      const target = threadShell(owner.id, 1);
+      const target = threadShell(owner.id, 2);
       const move = vi.fn().mockResolvedValue({ _tag: "Success" });
       vi.mocked(useOrchestrationCommand).mockReturnValue(move);
+      using _configLoaded = vi
+        .spyOn(entities, "readEnvironmentServerConfigLoaded")
+        .mockReturnValue(true);
       vi.mocked(readEnvironmentScope).mockReturnValue(true);
       vi.mocked(useEnvironmentScope).mockReturnValue(true);
       vi.mocked(useProjects).mockReturnValue([owner]);
@@ -578,16 +582,61 @@ describe("nested conversation branches", () => {
       await pointer(row(source.id), "pointermove", sourceY + 8, 1);
       const targetBounds = row(target.id).getBoundingClientRect();
       const targetY = targetBounds.top + targetBounds.height / 2;
-      await pointer(row(target.id), "pointermove", targetBounds.top + 6, 1);
-      expect(row(target.id).getBoundingClientRect().top).toBeCloseTo(targetBounds.top, 0);
-      if (kind === "root")
-        expect(row(target.id).closest("[data-sidebar-insertion]")).not.toBeNull();
+      const top = targetBounds.top + targetBounds.height * 0.1;
+      const bottom = targetBounds.bottom - targetBounds.height * 0.1;
+      if (drop !== "nested") {
+        await pointer(row(target.id), "pointermove", top, 1);
+        expect(
+          row(target.id)
+            .closest("[data-sidebar-insertion]")
+            ?.getAttribute("data-sidebar-insertion"),
+        ).toBe("before");
+        await pointer(row(target.id), "pointermove", bottom, 1);
+        expect(
+          row(target.id)
+            .closest("[data-sidebar-insertion]")
+            ?.getAttribute("data-sidebar-insertion"),
+        ).toBe("after");
+      }
       await pointer(row(target.id), "pointermove", targetY, 1);
       expect(row(target.id).getBoundingClientRect().top).toBeCloseTo(targetBounds.top, 0);
       expect(row(target.id).closest("[data-sidebar-insertion]")).toBeNull();
-      await pointer(row(target.id), "pointerup", targetY, 0);
+      expect(row(target.id).dataset.sidebarNestingTarget).toBe("true");
+      const dropY = drop === "before" ? top : drop === "after" ? bottom : targetY;
+      await pointer(row(target.id), "pointermove", dropY, 1);
+      await pointer(row(target.id), "pointerup", dropY, 0);
       // Synthetic pointer events do not produce the click that ends drag click suppression.
       await act(() => row(target.id).click());
+      if (drop !== "nested") {
+        await vi.waitFor(() =>
+          expect(move).toHaveBeenCalledWith({
+            environmentId: source.environmentId,
+            input: { threadId: source.id, orderKey: expect.any(String) },
+          }),
+        );
+        expect(row(source.id).dataset.sidebarParent).toBeUndefined();
+        const order = () =>
+          [...screen.container.querySelectorAll<HTMLElement>("[data-thread-item]")].map(
+            ({ dataset }) => dataset.threadItem,
+          );
+        const expected =
+          drop === "before"
+            ? [`local:${parent.id}`, `local:${source.id}`, `local:${target.id}`]
+            : [`local:${parent.id}`, `local:${target.id}`, `local:${source.id}`];
+        expect(order()).toEqual(expected);
+        const keys = new Map(
+          move.mock.calls.map(([{ input }]) => [input.threadId, input.orderKey]),
+        );
+        vi.mocked(useQuietThreadShells).mockReturnValue(
+          [source, target, parent].map((thread) => ({
+            ...thread,
+            activeOrderKey: keys.get(thread.id) ?? null,
+          })),
+        );
+        await screen.rerender(sidebar());
+        expect(order()).toEqual(expected);
+        return;
+      }
       await vi.waitFor(() =>
         expect(move).toHaveBeenCalledWith({
           environmentId: source.environmentId,

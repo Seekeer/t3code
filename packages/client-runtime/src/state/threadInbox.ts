@@ -1,6 +1,6 @@
 // @effect-diagnostics globalTimers:off - Shelf placement timers run in web and native clients, outside an Effect runtime.
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
-import { toSortableTimestamp } from "./threadSort.ts";
+import { sortActiveThreadsByOrderKey, toSortableTimestamp } from "./threadSort.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 
 type WorkingThreadInput = Pick<
@@ -54,23 +54,22 @@ type InboxThreadInput = Pick<
   "id" | "environmentId" | "createdAt" | "unsettledAt" | "latestRun"
 >;
 
-export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
-  threads: readonly T[],
-  observedReturnAt?: (thread: T) => number | undefined,
-): T[] {
-  const timestamps = new Map(
-    threads.map((thread) => [
-      thread,
-      Math.max(
-        toSortableTimestamp(thread.createdAt) ?? 0,
-        toSortableTimestamp(thread.unsettledAt ?? undefined) ?? 0,
-        toSortableTimestamp(thread.latestRun?.requestedAt ?? undefined) ?? 0,
-        toSortableTimestamp(thread.latestRun?.completedAt ?? undefined) ?? 0,
-        observedReturnAt?.(thread) ?? 0,
-      ),
-    ]),
+export function sortInboxThreadsByReturn<
+  T extends InboxThreadInput & { readonly activeOrderKey?: string | null | undefined },
+>(threads: readonly T[], observedReturnAt?: (thread: T) => number | undefined): T[] {
+  return sortActiveThreadsByOrderKey(threads, (thread) =>
+    inboxThreadReturnTime(thread, observedReturnAt?.(thread)),
   );
-  return sortNewestFirst(threads, timestamps);
+}
+
+export function inboxThreadReturnTime(thread: InboxThreadInput, observedReturnAt = 0): number {
+  return Math.max(
+    toSortableTimestamp(thread.createdAt) ?? 0,
+    toSortableTimestamp(thread.unsettledAt ?? undefined) ?? 0,
+    toSortableTimestamp(thread.latestRun?.requestedAt ?? undefined) ?? 0,
+    toSortableTimestamp(thread.latestRun?.completedAt ?? undefined) ?? 0,
+    observedReturnAt,
+  );
 }
 
 type WorkingSortInput = Pick<

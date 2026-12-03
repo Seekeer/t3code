@@ -6,11 +6,13 @@ import {
 } from "@dnd-kit/core";
 import { verticalListSortingStrategy, type SortingStrategy } from "@dnd-kit/sortable";
 import {
+  isSidebarMarkerId,
   resolveSidebarDropTarget,
   sidebarListItemId,
   sidebarMarkerId,
   type SidebarListItem,
   type SidebarListMarker,
+  type SidebarInsertionEdge,
   type SidebarSection,
 } from "./Sidebar.logic";
 
@@ -34,17 +36,31 @@ export function restrictBelowSidebarLabel(
 }
 
 const nestingPrefix = "nest:";
+const CARD_EDGE_RATIO = 0.15;
+// Includes the inner row padding and the list's one-pixel gap.
+const CARD_GAP_PX = 3;
 export const sidebarNestingTargetId = (threadKey: string) => nestingPrefix + threadKey;
 export const sidebarNestingThreadKey = (id: string) =>
   id.startsWith(nestingPrefix) ? id.slice(nestingPrefix.length) : null;
 
+export function sidebarInsertionEdge(
+  collisions: ReturnType<CollisionDetection> | null,
+  overId: string,
+): SidebarInsertionEdge | undefined {
+  const hit = collisions?.[0];
+  if (hit?.id !== overId) return undefined;
+  const edge = hit.data?.sidebarInsertionEdge;
+  return edge === "before" || edge === "after" ? edge : undefined;
+}
+
 export function createSidebarCollisionDetection(
-  isValidTarget: (id: string) => boolean,
+  isValidTarget: (id: string, edge?: SidebarInsertionEdge) => boolean,
   options: {
     items?: readonly SidebarListItem[];
     activationY?: number | null;
     preferPointer?: boolean;
     canNestUnder?: (key: string) => boolean;
+    explicitCardEdges?: boolean;
   } = {},
 ): CollisionDetection {
   const validity = new Map<string, boolean>();
@@ -54,27 +70,63 @@ export function createSidebarCollisionDetection(
   return (args) => {
     const pointer = args.pointerCoordinates;
     const sortingContainers: typeof args.droppableContainers = [];
-    const nestingContainers: typeof args.droppableContainers = [];
+    let cardHit:
+      | {
+          container: (typeof args.droppableContainers)[number];
+          key: string;
+          edge: SidebarInsertionEdge | undefined;
+          distance: number;
+        }
+      | undefined;
     for (const container of args.droppableContainers) {
       const key = sidebarNestingThreadKey(String(container.id));
       if (key === null) {
         sortingContainers.push(container);
         continue;
       }
+      if (!options.explicitCardEdges) continue;
       const rect = args.droppableRects.get(container.id);
       if (!pointer || !rect) continue;
-      const inset = rect.height / 4;
+      const inset = rect.height * CARD_EDGE_RATIO;
       if (
-        pointer.y >= rect.top + inset &&
-        pointer.y <= rect.bottom - inset &&
         pointer.x >= rect.left &&
         pointer.x <= rect.right &&
-        options.canNestUnder?.(key)
-      )
-        nestingContainers.push(container);
+        pointer.y >= rect.top - CARD_GAP_PX &&
+        pointer.y <= rect.bottom + CARD_GAP_PX &&
+        rect.height > 0
+      ) {
+        const distance = Math.max(rect.top - pointer.y, pointer.y - rect.bottom, 0);
+        if (cardHit === undefined || distance < cardHit.distance) {
+          cardHit = {
+            container,
+            key,
+            distance,
+            edge:
+              pointer.y < rect.top + inset
+                ? "before"
+                : pointer.y > rect.bottom - inset
+                  ? "after"
+                  : undefined,
+          };
+        }
+      }
     }
-    if (nestingContainers.length > 0) {
-      return pointerWithin({ ...args, droppableContainers: nestingContainers });
+    if (cardHit) {
+      const { key, edge, container } = cardHit;
+      if (edge === undefined) {
+        return options.canNestUnder?.(key)
+          ? [{ id: container.id, data: { droppableContainer: container, value: 0 } }]
+          : [];
+      }
+      const root = sortingContainers.find(({ id }) => id === key);
+      return root && key !== args.active.id && isValidTarget(key, edge)
+        ? [
+            {
+              id: root.id,
+              data: { droppableContainer: root, value: 0, sidebarInsertionEdge: edge },
+            },
+          ]
+        : [];
     }
     const sortingArgs = { ...args, droppableContainers: sortingContainers };
     let collisions = closestCenter(sortingArgs);
@@ -120,6 +172,9 @@ export function createSidebarCollisionDetection(
       }
     }
     const nearest = collisions[0];
+    if (options.explicitCardEdges && nearest && !isSidebarMarkerId(String(nearest.id))) {
+      return [];
+    }
     if (!nearest || nearest.id === args.active.id) {
       return collisions;
     }
@@ -135,7 +190,6 @@ export function createSidebarSortingStrategy(input: {
   enabled?: boolean;
   expandedGroups?: Pick<ReadonlySet<string>, "has">;
   settledOrder: readonly string[];
-  activeOrder?: readonly string[];
   settledExpanded: boolean;
   settledVisibleCount?: number;
   routeThreadKey?: string | null;
@@ -192,7 +246,7 @@ export function createSidebarSortingStrategy(input: {
         ? target.pinnedOrder
         : target.section === "settled"
           ? input.settledOrder
-          : (input.activeOrder ?? target.activeOrder);
+          : target.activeOrder;
     const ranks = new Map(order.map((key, index) => [key, index]));
     const rank = ranks.get(active.key) ?? Number.POSITIVE_INFINITY;
     const index = group.findIndex(

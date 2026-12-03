@@ -5,6 +5,7 @@ import {
   createSidebarCollisionDetection,
   createSidebarSortingStrategy,
   restrictBelowSidebarLabel,
+  sidebarInsertionEdge,
   sidebarNestingTargetId,
 } from "./Sidebar.drag";
 import {
@@ -123,6 +124,7 @@ describe("sidebar collision detection", () => {
     const container = args.droppableContainers.find((entry) => entry.id === "blocked")!;
     const detector = createSidebarCollisionDetection(() => true, {
       canNestUnder: (key) => key === "blocked",
+      explicitCardEdges: true,
     });
     const detectAt = (offset: number) =>
       detector({
@@ -130,9 +132,12 @@ describe("sidebar collision detection", () => {
         pointerCoordinates: { x: 130, y: target.top + offset },
         droppableContainers: [...args.droppableContainers, { ...container, id, key: id }],
         droppableRects: new Map([...args.droppableRects, [id, target]]),
-      })[0]?.id;
-    expect(detectAt(target.height / 2)).toBe(id);
-    expect(detectAt(3)).toBe("blocked");
+      });
+    expect(detectAt(target.height * 0.16)[0]?.id).toBe(id);
+    expect(detectAt(target.height * 0.84)[0]?.id).toBe(id);
+    expect(sidebarInsertionEdge(detectAt(target.height * 0.14), "blocked")).toBe("before");
+    expect(sidebarInsertionEdge(detectAt(target.height * 0.86), "blocked")).toBe("after");
+    expect(sidebarInsertionEdge(detectAt(target.height + 2), "blocked")).toBe("after");
   });
 
   it.each([
@@ -571,7 +576,7 @@ describe("sidebar drag projection", () => {
     expect(result.get(sidebarMarkerId("settled-placeholder"))).toEqual({ ...stationary, y: -83 });
   });
 
-  it("previews a time-ordered inbox drop at its time slot, above the Working shelf", () => {
+  it("previews a drop at its chosen slot above the Working shelf", () => {
     const items = [
       pinnedHeader,
       thread("p", "pinned"),
@@ -585,10 +590,10 @@ describe("sidebar drag projection", () => {
     ];
     const input = { items, settledOrder: [], settledExpanded: false };
     expect(preview(input, "p", "a1").get("a2")?.y).toBe(0);
-    const byTime = preview({ ...input, activeOrder: ["a1", "a2", "p"] }, "p", "a1");
-    expect(byTime.get("a2")?.y).toBe(-83);
-    expect(byTime.get(sidebarMarkerId("working-header"))).toEqual(stationary);
-    expect(byTime.get("w")).toEqual(stationary);
+    const after = preview(input, "p", "a2");
+    expect(after.get("a2")?.y).toBe(-83);
+    expect(after.get(sidebarMarkerId("working-header"))).toEqual(stationary);
+    expect(after.get("w")).toEqual(stationary);
   });
 
   it("updates the projection when the target or measured geometry changes", () => {

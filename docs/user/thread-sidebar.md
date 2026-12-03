@@ -31,9 +31,9 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 
 ### Working section (beta)
 
-Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input.
+Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to Active when they finish, fail, or need input.
 
-While enabled, Active is sorted by most recent return (manual reordering is paused until you turn it off).
+Active sorts threads by most recent return until you drag them into a specific position.
 
 ### Group threads by project (beta)
 
@@ -104,7 +104,7 @@ Fork a completed response to continue from that point in a separate conversation
 
 Next to an assistant response, **Fork into a new root thread** opens a top-level conversation with the history through that response. **Fork from this response** creates a nested fork. To reorganize an existing branch, right-click its sidebar row and choose **Move up one level** or **Move to root**. Its children move with it.
 
-To nest a conversation under another one, drag it onto the center of the target row in the same project and sidebar section. Drag near a row's edge to reorder top-level threads.
+To nest a conversation under another one, drag it onto the center of the target row in the same project and sidebar section. The target gets an outline. In **Active** and **Pinned**, drop on the top or bottom 15% of a top-level card to insert before or after it. The line shows the insertion point.
 
 A fork in a different section remains in that section, so active work stays visible when its source is settled. On mobile, forks continue to appear as separate threads.
 

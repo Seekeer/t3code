@@ -1293,7 +1293,6 @@ describe("Working shelf (beta)", () => {
               ["a1", "f"],
               ["a2", "t"],
             ]),
-            activeTimeOrdered: true,
           }),
         ).toEqual({ kind: "none" });
       },
@@ -1597,40 +1596,23 @@ describe("Working shelf (beta)", () => {
       });
     });
 
-    it("only changes lifecycle when the inbox is time-ordered", () => {
-      const base = {
-        pinnedOrder: ["p1"],
-        pinnedKeysById: new Map([["p1", "m"]]),
-        activeOrder: ["a1", "a2"],
-        activeKeysById: new Map([
-          ["a1", "f"],
-          ["a2", "t"],
-        ]),
-        activeTimeOrdered: true,
-      };
-      expect(
-        planSidebarThreadDrop({
-          ...base,
-          activeKey: "a1",
-          activeSection: "active",
-          target: { section: "active", pinnedOrder: ["p1"], activeOrder: ["a2", "a1"] },
-        }),
-      ).toEqual({ kind: "none" });
-      expect(
-        planSidebarThreadDrop({
-          ...base,
-          activeKey: "p1",
-          activeSection: "pinned",
-          target: { section: "active", pinnedOrder: [], activeOrder: ["a1", "p1", "a2"] },
-        }),
-      ).toEqual({
-        kind: "move-active",
-        order: null,
-        assignments: [],
-        unpin: true,
-        unsettle: false,
-        unsnooze: false,
-      });
+    it("uses the chosen edge even when moving in the opposite direction", () => {
+      expect(resolveSidebarDropTarget(items, "a1", "a2", "before")?.activeOrder).toEqual([
+        "a1",
+        "a2",
+      ]);
+      expect(resolveSidebarDropTarget(items, "a1", "a2", "after")?.activeOrder).toEqual([
+        "a2",
+        "a1",
+      ]);
+      expect(resolveSidebarDropTarget(items, "a2", "a1", "after")?.activeOrder).toEqual([
+        "a1",
+        "a2",
+      ]);
+      expect(resolveSidebarDropTarget(items, "a2", "a1", "before")?.activeOrder).toEqual([
+        "a2",
+        "a1",
+      ]);
     });
   });
 });

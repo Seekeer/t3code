@@ -218,6 +218,10 @@ describe("createInboxReturnTracker", () => {
       "b",
       "a",
     ]);
+    const reordered = { ...b, activeOrderKey: "z" };
+    expect(
+      sortInboxThreadsByReturn([a, reordered], tracker.returnedAt).map((entry) => entry.id),
+    ).toEqual(["a", "b"]);
   });
 
   it("cancels pending timers for removed threads and disabled shelves", () => {

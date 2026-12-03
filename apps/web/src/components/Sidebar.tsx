@@ -21,6 +21,7 @@ import {
   useSensors,
   type AutoScrollOptions,
   type DragEndEvent,
+  type DragMoveEvent,
   type DragOverEvent,
   type DragStartEvent,
   type Modifier,
@@ -35,6 +36,7 @@ import {
 import {
   asLaunchingThread,
   createInboxReturnTracker,
+  inboxThreadReturnTime,
   isThreadWorking,
 } from "@t3tools/client-runtime/state/thread-inbox";
 import { activeThreadSortKey, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
@@ -225,6 +227,7 @@ import {
   useSnoozeWakeClock,
   threadShortcutContext,
   useThreadJumpHintsVisible,
+  type SidebarInsertionEdge,
   type SidebarListItem,
   type SidebarSection,
 } from "./Sidebar.logic";
@@ -232,6 +235,7 @@ import {
   createSidebarCollisionDetection,
   createSidebarSortingStrategy,
   restrictBelowSidebarLabel,
+  sidebarInsertionEdge,
   sidebarNestingThreadKey,
 } from "./Sidebar.drag";
 import { SidebarPointerSensor } from "./Sidebar.pointer";
@@ -401,35 +405,18 @@ function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id
 }
 
 const NO_DRAGGED_ORDER: readonly string[] = [];
-const NO_DRAGGED_ORDERS: {
-  readonly settledOrder: readonly string[];
-  readonly activeOrder: readonly string[] | undefined;
-} = { settledOrder: NO_DRAGGED_ORDER, activeOrder: undefined };
-
-function resolveDraggedOrders(input: {
+function resolveDraggedSettledOrder(input: {
   readonly drag: { readonly activeKey: string; readonly occurredAt: string };
   readonly threadByKey: ReadonlyMap<string, EnvironmentThreadShell>;
   readonly settledThreads: readonly EnvironmentThreadShell[];
-  readonly activeThreads: readonly EnvironmentThreadShell[];
-  readonly workingShelfEnabled: boolean;
-}): typeof NO_DRAGGED_ORDERS {
-  const { drag, threadByKey, settledThreads, activeThreads, workingShelfEnabled } = input;
+}): readonly string[] {
+  const { drag, threadByKey, settledThreads } = input;
   const thread = threadByKey.get(drag.activeKey);
-  if (thread === undefined) return NO_DRAGGED_ORDERS;
-  const others = (list: readonly EnvironmentThreadShell[]) =>
-    list.filter((candidate) => threadShellKey(candidate) !== drag.activeKey);
-  return {
-    settledOrder: sortSettledThreads([
-      ...others(settledThreads),
-      applySidebarThreadDrop(thread, "settled", drag.occurredAt),
-    ]).map(threadShellKey),
-    activeOrder: workingShelfEnabled
-      ? sortInboxThreadsByReturn(
-          [...others(activeThreads), applySidebarThreadDrop(thread, "active", drag.occurredAt)],
-          inboxReturns.returnedAt,
-        ).map(threadShellKey)
-      : undefined,
-  };
+  if (thread === undefined) return NO_DRAGGED_ORDER;
+  return sortSettledThreads([
+    ...settledThreads.filter((candidate) => threadShellKey(candidate) !== drag.activeKey),
+    applySidebarThreadDrop(thread, "settled", drag.occurredAt),
+  ]).map(threadShellKey);
 }
 
 function routeThreadOnly(
@@ -711,7 +698,6 @@ function useSidebarThreads(input: {
     workingThreads,
     snoozedThreads,
     threads,
-    workingShelfEnabled,
     routeRowThreadKey:
       routeLineageKey === null
         ? null
@@ -765,7 +751,7 @@ function useSidebarThreads(input: {
     activeKeysById: new Map([
       ...threads.map((thread) => [threadShellKey(thread), thread.activeOrderKey ?? null] as const),
       ...activeThreads.map(
-        (thread) => [threadShellKey(thread), activeThreadSortKey(thread)] as const,
+        (thread) => [threadShellKey(thread), partition.activeOrderKey(thread)] as const,
       ),
     ]),
   };
@@ -843,12 +829,18 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   }
   // Availability gates dragging only; sorting must stay consistent across clients.
   const sortedPinned = sortPinnedThreadsForSidebar(pinned);
+  const anchorByInboxReturn = workingShelfEnabled
+    ? (thread: EnvironmentThreadShell) =>
+        inboxThreadReturnTime(thread, inboxObservation.returnedAt(thread))
+    : undefined;
   const sortedActive = sortActiveBySend
     ? sortWorkingThreadsBySend(active)
     : workingShelfEnabled
       ? sortInboxThreadsByReturn(active, inboxObservation.returnedAt)
       : sortThreadsForSidebar(active);
   return {
+    activeOrderKey: (thread: EnvironmentThreadShell) =>
+      activeThreadSortKey(thread, anchorByInboxReturn?.(thread)),
     pinnedThreads:
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
         ? sortedPinned
@@ -1231,6 +1223,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     readonly occurredAt: string;
     readonly activationY: number | null;
     readonly targetSection: SidebarSection | null;
+    readonly overKey: string | null;
+    readonly insertionEdge: SidebarInsertionEdge | undefined;
     readonly contextDrag: boolean;
     readonly staticPreview: boolean;
   } | null>(null);
@@ -1519,7 +1513,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
 
   const {
-    workingShelfEnabled,
     pinnedThreads,
     draggableThreadKeys,
     activeReorderableThreadKeys,
@@ -2193,6 +2186,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       activeKey,
       activeSection,
       targetSection: activeSection,
+      overKey: activeKey,
+      insertionEdge: undefined,
       contextDrag: false,
       staticPreview:
         activeEnvironment !== undefined &&
@@ -2314,29 +2309,33 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     return false;
   };
-  const handleThreadDragOver = (event: DragOverEvent) => {
-    const target = event.over
-      ? resolveSidebarDropTarget(sidebarListItems, String(event.active.id), String(event.over.id))
-      : null;
-    setDragState((current) =>
-      current === null ||
-      current.activeKey !== String(event.active.id) ||
-      current.targetSection === (target?.section ?? null)
-        ? current
-        : { ...current, targetSection: target?.section ?? null },
-    );
+  const handleThreadDragOver = (event: DragOverEvent | DragMoveEvent) => {
+    const activeKey = String(event.active.id);
+    const hit = event.collisions?.[0];
+    const key = hit === undefined ? null : String(hit.id);
+    const edge = key === null ? undefined : sidebarInsertionEdge(event.collisions, key);
+    setDragState((current) => {
+      if (current === null || current.activeKey !== activeKey) return current;
+      if (current.overKey === key && current.insertionEdge === edge) return current;
+      const target =
+        key === null ? null : resolveSidebarDropTarget(sidebarListItems, activeKey, key, edge);
+      return {
+        ...current,
+        overKey: key,
+        targetSection: target?.section ?? null,
+        insertionEdge: edge,
+      };
+    });
   };
   const sortableIds = sidebarListItems.map(sidebarListItemId);
   // Keep non-drag orders constant to preserve sorting strategy and row identity during streaming.
-  const { settledOrder: draggedSettledOrder, activeOrder: draggedActiveOrder } =
+  const draggedSettledOrder =
     dragState === null || staticDragPreview
-      ? NO_DRAGGED_ORDERS
-      : resolveDraggedOrders({
+      ? NO_DRAGGED_ORDER
+      : resolveDraggedSettledOrder({
           drag: dragState,
           threadByKey,
           settledThreads,
-          activeThreads,
-          workingShelfEnabled,
         });
   const sidebarSortingStrategy = createSidebarSortingStrategy({
     items: sidebarListItems,
@@ -2344,7 +2343,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     enabled: !isContextDrag && !staticDragPreview,
     boundaryLabelHeight: SIDEBAR_DRAG_LABEL_HEIGHT,
     settledOrder: draggedSettledOrder,
-    ...(draggedActiveOrder === undefined ? {} : { activeOrder: draggedActiveOrder }),
     settledExpanded: settledShelfExpanded,
     settledVisibleCount,
     routeThreadKey: routeTopThreadKey,
@@ -2359,9 +2357,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const source = threadByKey.get(draggedThreadKey);
     if (source === undefined) return createSidebarCollisionDetection(() => false);
     return createSidebarCollisionDetection(
-      (id) => {
-        const target = resolveSidebarDropTarget(sidebarListItems, draggedThreadKey, id);
-        if (target === null) return false;
+      (id, edge) => {
+        if (
+          edge !== undefined &&
+          (projectFolders !== null || lineageRowByKey.get(draggedThreadKey)?.depth !== 0)
+        )
+          return false;
+        const target = resolveSidebarDropTarget(sidebarListItems, draggedThreadKey, id, edge);
+        if (target === null || (edge !== undefined && target.section === "settled")) return false;
+        const unchanged = target.section === "pinned" ? pinnedKeys : activeKeys;
+        const proposed = target.section === "pinned" ? target.pinnedOrder : target.activeOrder;
+        if (
+          edge !== undefined &&
+          target.section === draggedFromSection &&
+          proposed.length === unchanged.length &&
+          proposed.every((key, index) => key === unchanged[index])
+        )
+          return true;
         return (
           planSidebarThreadDrop({
             activeKey: draggedThreadKey,
@@ -2376,7 +2388,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             activeOrder: activeKeys,
             activeKeysById,
             activeReorderableKeys: activeReorderableThreadKeys,
-            activeTimeOrdered: workingShelfEnabled,
           }).kind !== "none"
         );
       },
@@ -2384,13 +2395,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         items: sidebarListItems,
         activationY: dragActivationY ?? null,
         preferPointer: staticDragPreview || nestedRowsByTopKey.size > 0,
+        explicitCardEdges: staticDragPreview,
         canNestUnder: (key) => canNestThreadUnder(draggedThreadKey, key),
       },
     );
   })();
   const handleThreadDragEnd = async (event: DragEndEvent) => {
     const activeKey = String(event.active.id);
-    const parentKey = event.over === null ? null : sidebarNestingThreadKey(String(event.over.id));
+    const hit = event.collisions?.[0];
+    if (hit === undefined) return;
+    const overId = String(hit.id);
+    const parentKey = sidebarNestingThreadKey(overId);
     if (parentKey !== null) {
       const source = threadByKey.get(activeKey);
       const parent = threadByKey.get(parentKey);
@@ -2413,10 +2428,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     if (projectFolders !== null || lineageRowByKey.get(activeKey)?.depth !== 0) return;
     const activeSection = sectionByThreadKey.get(activeKey);
-    const target =
-      event.over === null
-        ? null
-        : resolveSidebarDropTarget(sidebarListItems, activeKey, String(event.over.id));
+    const target = resolveSidebarDropTarget(
+      sidebarListItems,
+      activeKey,
+      overId,
+      sidebarInsertionEdge(event.collisions, overId),
+    );
     const activeThread = threadByKey.get(activeKey);
     if (activeSection === undefined || target === null || activeThread === undefined) return;
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
@@ -2433,7 +2450,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       activeOrder: activeKeys,
       activeKeysById,
       activeReorderableKeys: activeReorderableThreadKeys,
-      activeTimeOrdered: workingShelfEnabled,
     });
     if (plan.kind === "none") return;
     if (plan.kind === "settle" && settlingThreadKeysRef.current.has(activeKey)) return;
@@ -3786,6 +3802,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               collisionDetection={dndCollisionDetection}
               modifiers={dndModifiers}
               onDragStart={handleThreadDragStart}
+              {...(staticDragPreview ? { onDragMove: handleThreadDragOver } : {})}
               onDragOver={handleThreadDragOver}
               onDragEnd={handleThreadDragEnd}
             >
@@ -3837,7 +3854,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               .sidebarThreadNesting === true
                           }
                           contextDrag={isContextDrag || staticDragPreview}
-                          showInsertionMarker={staticDragPreview && !isContextDrag}
+                          insertionEdge={
+                            !isContextDrag && dragState?.overKey === threadKey
+                              ? dragState.insertionEdge
+                              : undefined
+                          }
                           sortableDisabled={
                             renamingThreadKey === threadKey ||
                             !draggableThreadKeys.has(threadKey) ||
