@@ -31,6 +31,7 @@ import {
   isDeliveredProviderTurn,
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
+  sidebarParentThreadId,
   MessageId,
   type NodeId,
   type ModelSelection,
@@ -4589,6 +4590,40 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.threadId} branch changed before the metadata update could be applied.`,
       });
     }
+    if (command.type === "thread.metadata.update" && command.moveToSidebarAncestor !== undefined) {
+      const target = command.moveToSidebarAncestor;
+      let ancestorId = sidebarParentThreadId(thread.lineage);
+      const visited = new Set([thread.id]);
+      let validTarget = target === null;
+      if (target !== null) {
+        while (ancestorId !== null && !visited.has(ancestorId)) {
+          visited.add(ancestorId);
+          const ancestor = yield* findThread(ancestorId);
+          if (!ancestor || ancestor.projectId !== thread.projectId) break;
+          if (ancestorId === target) {
+            validTarget =
+              ancestor.deletedAt === null &&
+              ancestor.archivedAt === null &&
+              !ancestor.lineage.sideChat &&
+              !ancestor.lineage.workflowStep;
+            break;
+          }
+          ancestorId = sidebarParentThreadId(ancestor.lineage);
+        }
+      }
+      if (
+        thread.lineage.sideChat ||
+        thread.lineage.workflowStep ||
+        thread.lineage.parentThreadId === null ||
+        !validTarget
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The sidebar destination must be an ancestor of this thread.",
+        });
+      }
+    }
     if (command.type === "thread.metadata.update" && command.expectedEmpty === true) {
       const records = yield* projectionStore
         .getThreadRecords(command.threadId, ["runs"])
@@ -5228,6 +5263,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   };
           return {
             ...thread,
+            ...(command.moveToSidebarAncestor === undefined
+              ? {}
+              : {
+                  lineage: {
+                    ...thread.lineage,
+                    sidebarPlacement: { parentThreadId: command.moveToSidebarAncestor },
+                  },
+                }),
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
@@ -6226,6 +6269,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         transferId,
         targetThreadId: command.targetThreadId,
         ...(command.title === undefined ? {} : { title: command.title }),
+        ...(command.forkAtRoot ? { forkAtRoot: true } : {}),
         ...(command.sideChat ? { sideChat: true } : {}),
         createdBy: command.createdBy,
         creationSource: command.creationSource,

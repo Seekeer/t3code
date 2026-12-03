@@ -4439,7 +4439,6 @@
   "991cc9fb37606c91": "(leere Antwort)",
   "36e4b8d2db087296": "Ab dieser Antwort forken",
   "c92a0bab54261695": "Auf diese Antwort antworten",
-  "f6958f38dc87c712": "Ab dieser Antwort forken",
   "72f8e14b1246d224": "Auf diese Antwort antworten",
   "01d7728e893c281d": "Zur Nachricht springen: {text}",
   "e5428a0daffa236c": "Benutzernachricht",
@@ -13060,5 +13059,9 @@
   "2805d617315f0cf9": "Tags suchen...",
   "c75e01e5485ac67b": "Keine passenden Tags.",
   "2029224bdbbd45eb": "Untergeordnete Threads ausblenden",
-  "0db270898d550146": "Untergeordnete Threads anzeigen"
+  "0db270898d550146": "Untergeordnete Threads anzeigen",
+  "0c271911b4353bd1": "Thread konnte nicht verschoben werden",
+  "419da5b91dbc3a6d": "Eine Ebene nach oben verschieben",
+  "b3b811fde7347666": "Auf die oberste Ebene verschieben",
+  "8bf1449dc8aac708": "Als neuen Thread auf der obersten Ebene abzweigen"
 }

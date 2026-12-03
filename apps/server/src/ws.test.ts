@@ -764,6 +764,13 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
         },
       },
       shell("idle-grandchild", "side-parent", null),
+      {
+        ...shell("promoted", "parent", null),
+        lineage: {
+          ...shell("promoted", "parent", null).lineage,
+          sidebarPlacement: { parentThreadId: null },
+        },
+      },
 
       {
         ...shell("workflow-step", "hidden-step-parent", null),
@@ -846,6 +853,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
         "remote-child-parent",
         "visible-grandparent",
         "side-parent",
+        "promoted",
       ],
     );
     // A linked environment's clients nest its task under its parent, so that parent stays: an
@@ -865,6 +873,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
         "remote-child-parent",
         "visible-grandparent",
         "side-parent",
+        "promoted",
       ],
     );
     assert.deepEqual(withoutOld?.omittedChildParentIds, [

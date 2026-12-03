@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, isSidebarListedLineage, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -16,6 +16,7 @@ function thread(
   options: {
     readonly parent?: string;
     readonly projectId?: string;
+    readonly sidebarParent?: string | null;
     readonly relationship?: "subagent" | "fork";
     readonly root?: string;
     readonly sideChat?: boolean;
@@ -33,6 +34,14 @@ function thread(
       relationshipToParent:
         options.parent === undefined ? null : (options.relationship ?? "subagent"),
       rootThreadId: ThreadId.make(options.root ?? options.parent ?? id),
+      ...(options.sidebarParent === undefined
+        ? {}
+        : {
+            sidebarPlacement: {
+              parentThreadId:
+                options.sidebarParent === null ? null : ThreadId.make(options.sidebarParent),
+            },
+          }),
       ...(options.sideChat ? { sideChat: true } : {}),
     },
     source: {
@@ -58,8 +67,7 @@ function tree(
   const forest = buildSidebarLineageForest({ candidates, threads });
   const roots = candidates.filter(
     (candidate) =>
-      !forest.nested.has(key(candidate.id)) &&
-      candidate.lineage.relationshipToParent !== "subagent",
+      !forest.nested.has(key(candidate.id)) && isSidebarListedLineage(candidate.lineage),
   );
   const rows = flattenSidebarLineage({
     roots,
@@ -112,6 +120,24 @@ describe("buildSidebarLineageForest", () => {
       "    fork-worker",
     ]);
   });
+
+  it.each(["subagent", "fork"] as const)(
+    "moves a %s and its descendants independently of the fork history",
+    (relationship) => {
+      const placed = (sidebarParent: string | null) =>
+        tree(
+          [
+            thread("root"),
+            thread("middle", { parent: "root", relationship: "fork" }),
+            thread("child", { parent: "middle", relationship, root: "root", sidebarParent }),
+            thread("leaf", { parent: "child", relationship: "fork", root: "root" }),
+          ],
+          { expanded: { [key("root")]: true, [key("child")]: true } },
+        ).shape;
+      expect(placed("root")).toEqual(["root", "  child", "    leaf", "  middle"]);
+      expect(placed(null)).toEqual(["root", "  middle", "child", "  leaf"]);
+    },
+  );
 
   it("promotes a fork whose parent cannot render and hides such a subagent", () => {
     const threads = [

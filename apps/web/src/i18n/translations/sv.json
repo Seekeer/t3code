@@ -4437,7 +4437,6 @@
   "991cc9fb37606c91": "(tomt svar)",
   "36e4b8d2db087296": "Forka från det här svaret",
   "c92a0bab54261695": "Svara på det här svaret",
-  "f6958f38dc87c712": "Forka från det här svaret",
   "72f8e14b1246d224": "Svara på det här svaret",
   "01d7728e893c281d": "Hoppa till meddelande: {text}",
   "e5428a0daffa236c": "Användarmeddelande",
@@ -13067,5 +13066,9 @@
   "2805d617315f0cf9": "Sök taggar...",
   "c75e01e5485ac67b": "Inga matchande taggar.",
   "2029224bdbbd45eb": "Dölj undertrådar",
-  "0db270898d550146": "Visa undertrådar"
+  "0db270898d550146": "Visa undertrådar",
+  "0c271911b4353bd1": "Det gick inte att flytta tråden",
+  "419da5b91dbc3a6d": "Flytta upp en nivå",
+  "b3b811fde7347666": "Flytta till roten",
+  "8bf1449dc8aac708": "Skapa en ny tråd på rotnivån från svaret"
 }

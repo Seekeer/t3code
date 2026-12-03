@@ -1,6 +1,6 @@
 import {
   type EnvironmentId,
-  isListedThreadLineage,
+  isSidebarListedLineage,
   type OrchestrationV2ThreadShell,
   type ScopedThreadRef,
   type ThreadId,
@@ -28,7 +28,7 @@ export function visibilityParentKey(
   thread: Pick<FilterableThread, "lineage" | "delegatedFrom">,
 ): string | null {
   const parentId = thread.lineage.parentThreadId;
-  if (!isListedThreadLineage(thread.lineage) && parentId !== null) {
+  if (!isSidebarListedLineage(thread.lineage) && parentId !== null) {
     return threadKey({ environmentId, threadId: parentId });
   }
   return thread.delegatedFrom === undefined ? null : threadKey(thread.delegatedFrom);

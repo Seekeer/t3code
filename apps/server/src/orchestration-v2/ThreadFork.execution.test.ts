@@ -408,9 +408,33 @@ it.effect.each(forkCases)(
         sourceThreadId,
         targetThreadId,
         sourcePoint: { type: "run", runId: sourceRunId },
+        forkAtRoot: driver === "codex",
         createdBy: "user",
         creationSource: "web",
       });
+      if (driver !== "codex") {
+        const move = (destination: ThreadId | null) =>
+          orchestrator.dispatch({
+            type: "thread.metadata.update",
+            commandId: CommandId.make("move-" + destination),
+            threadId: targetThreadId,
+            moveToSidebarAncestor: destination,
+          });
+        assert.equal(
+          (yield* move(targetThreadId).pipe(Effect.flip))._tag,
+          "OrchestratorDispatchError",
+        );
+        yield* move(grandparentThreadId);
+        assert.equal(
+          (yield* orchestrator.getThreadShell(targetThreadId))?.lineage.sidebarPlacement
+            ?.parentThreadId,
+          grandparentThreadId,
+        );
+        yield* move(null);
+      }
+      const shell = yield* orchestrator.getThreadShell(targetThreadId);
+      assert.deepEqual(shell?.lineage.sidebarPlacement, { parentThreadId: null });
+      assert.equal(shell?.lineage.parentThreadId, sourceThreadId);
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make("continue-fork"),

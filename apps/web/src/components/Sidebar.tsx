@@ -570,7 +570,12 @@ function useSidebarThreads(input: {
     expanded: settledShelfExpanded,
     visibleCount: settledVisibleCount,
   });
-  const listedSettledThreads = settledRoots.filter(olderSettledShelf.isListed);
+  const listedSettledThreads = settledRoots.filter(
+    (thread) =>
+      (thread.lineage.relationshipToParent === "subagent" &&
+        thread.lineage.sidebarPlacement !== undefined) ||
+      olderSettledShelf.isListed(thread),
+  );
   useOlderSettledShelfGrowth(olderSettledShelf, listedSettledThreads);
   const visibleSettledThreads = (() => {
     const visible = listedSettledThreads.slice(0, settledVisibleCount);
@@ -668,6 +673,7 @@ function useSidebarThreads(input: {
   for (const thread of lineageCandidates) {
     if (
       thread.lineage.relationshipToParent !== "subagent" ||
+      thread.lineage.sidebarPlacement !== undefined ||
       !serverConfigs.has(thread.environmentId)
     )
       continue;
@@ -2873,6 +2879,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const supportsAutoSettleOptOut =
           serverConfigs.get(thread.environmentId)?.environment.capabilities
             .threadAutoSettleOptOut === true;
+        const parentKey = lineageRowByKey.get(threadKey)?.parentKey;
+        const parentRow = parentKey ? lineageRowByKey.get(parentKey) : undefined;
         const isRegeneratingTitle = thread.titleRegeneration != null;
         const isSettled = settledThreadKeysRef.current.has(threadKey);
         const isSnoozed = snoozedThreadKeysRef.current.has(threadKey);
@@ -2923,6 +2931,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 all: allThreadTags.map((entry) => entry.tag),
                 applied: thread.source.tags ?? [],
               },
+              canMoveUp:
+                parentRow !== undefined &&
+                serverConfigs.get(thread.environmentId)?.environment.capabilities
+                  .sidebarThreadPlacement === true,
               canRename: !fromSearch,
               supports: {
                 settlement: configLoaded,
@@ -2969,6 +2981,33 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         switch (clicked.value) {
+          case "move-up":
+          case "move-to-root": {
+            if (!parentRow) return;
+            const grandparent = parentRow.parentKey
+              ? lineageRowByKey.get(parentRow.parentKey)
+              : undefined;
+            const result = await updateThreadMetadata({
+              environmentId: threadRef.environmentId,
+              input: {
+                threadId: thread.id,
+                moveToSidebarAncestor:
+                  clicked.value === "move-up" ? (grandparent?.thread.id ?? null) : null,
+              },
+            });
+            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+              toastManager.add(
+                stackedThreadToast({
+                  type: "error",
+                  title: gt("Could not move thread"),
+                  description:
+                    thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+                    gt("An error occurred."),
+                }),
+              );
+            }
+            return;
+          }
           case "new-tag":
             openTagThreadPalette(threadRef);
             return;

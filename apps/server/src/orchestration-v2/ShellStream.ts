@@ -13,6 +13,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   isListedThreadLineage,
+  sidebarParentThreadId,
   isLiveSubagentShell,
   isOlderSettledThreadShell,
   OrchestrationProjectShell as ProjectShellSchema,
@@ -255,6 +256,7 @@ function omitIdleSubagentShellsWith(
   return threads.filter(
     (thread) =>
       thread.lineage.relationshipToParent !== "subagent" ||
+      thread.lineage.sidebarPlacement !== undefined ||
       isLiveSubagentShell(thread) ||
       facts.subagentParentIds.has(thread.id) ||
       facts.remoteTaskParentIds.has(thread.id),
@@ -384,7 +386,7 @@ function omittedChildParents(
   const parentIds = new Set<ThreadId>();
   for (const row of rows) {
     if (keptIds.has(row.id) || row.lineage.sideChat || row.lineage.workflowStep) continue;
-    let parentId = row.lineage.parentThreadId;
+    let parentId = sidebarParentThreadId(row.lineage);
     const visited = new Set([row.id]);
     while (parentId !== null && !visited.has(parentId)) {
       visited.add(parentId);
@@ -405,7 +407,7 @@ function omittedChildParents(
         parentIds.add(parent.id);
         break;
       }
-      parentId = parent.lineage.parentThreadId;
+      parentId = sidebarParentThreadId(parent.lineage);
     }
   }
   return [...parentIds];
@@ -424,6 +426,7 @@ function shellSubscriberThreadIds(
     (entry) =>
       entry.lineage.relationshipToParent === "subagent" &&
       (!options.omitIdleSubagents ||
+        entry.lineage.sidebarPlacement !== undefined ||
         entry.mayBeLive ||
         entry.hasRemoteTasks ||
         facts.subagentParentIds.has(entry.id)),

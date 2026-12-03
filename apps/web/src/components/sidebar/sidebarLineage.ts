@@ -1,6 +1,11 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { isListedThreadLineage, isLiveSubagentShell, type ThreadId } from "@t3tools/contracts";
+import {
+  isSidebarListedLineage,
+  sidebarParentThreadId,
+  isLiveSubagentShell,
+  type ThreadId,
+} from "@t3tools/contracts";
 
 export type SidebarLineageThread = Pick<
   EnvironmentThreadShell,
@@ -59,9 +64,9 @@ export function buildSidebarLineageForest<T extends SidebarLineageThread>(input:
   const nearestCandidateAncestor = (thread: T): string | undefined => {
     const refKey = (id: ThreadId) => keyOf({ environmentId: thread.environmentId, id });
     const visited = new Set([keyOf(thread)]);
-    let current: SidebarLineageThread = thread;
-    while (current.lineage.parentThreadId !== null) {
-      const parentKey = refKey(current.lineage.parentThreadId);
+    let parentId = sidebarParentThreadId(thread.lineage);
+    while (parentId !== null) {
+      const parentKey = refKey(parentId);
       if (visited.has(parentKey)) return undefined;
       const candidate = candidateByKey.get(parentKey);
       if (candidate !== undefined)
@@ -77,7 +82,7 @@ export function buildSidebarLineageForest<T extends SidebarLineageThread>(input:
           ? rootKey
           : undefined;
       }
-      current = parent;
+      parentId = sidebarParentThreadId(parent.lineage);
     }
     return undefined;
   };
@@ -112,7 +117,7 @@ export function buildSidebarLineageForest<T extends SidebarLineageThread>(input:
       rowSection.set(key, ownSection);
       rendered =
         placement === undefined
-          ? isListedThreadLineage(candidateByKey.get(key)!.lineage)
+          ? isSidebarListedLineage(candidateByKey.get(key)!.lineage)
           : placement.placed.has(key);
     }
     renders.set(key, rendered);

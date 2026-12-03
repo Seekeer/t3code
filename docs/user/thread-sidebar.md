@@ -102,6 +102,8 @@ On web and desktop, subagents, side chats, and [threads on linked machines](./re
 
 Fork a completed response to continue from that point in a separate conversation. Forks appear under their source thread in the sidebar when both are in the same project and section. Use the arrow beside a thread title to show or hide its children; the arrow keys also navigate the tree. Opening a branch loads children that were left out of the initial list.
 
+Next to an assistant response, **Fork into a new root thread** opens a top-level conversation with the history through that response. **Fork from this response** creates a nested fork. To reorganize an existing branch, right-click its sidebar row and choose **Move up one level** or **Move to root**. Its children move with it.
+
 A fork in a different section remains in that section, so active work stays visible when its source is settled. On mobile, forks continue to appear as separate threads.
 
 ## Side chats
