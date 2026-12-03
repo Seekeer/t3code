@@ -9654,8 +9654,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           ${indexedField("$.lineage.parentThreadId")} AS parent_thread_id,
           ${indexedField("$.lineage.rootThreadId")} AS root_thread_id,
           ${indexedField("$.lineage.sideChat")} AS side_chat,
-          CASE WHEN ${indexedField("$.lineage.relationshipToParent")} IN ('fork', 'subagent')
-            THEN json_extract(t.payload_json, '$.lineage.sidebarPlacement') END AS sidebar_placement,
+          ${indexedField("$.lineage.sidebarPlacement")} AS sidebar_placement,
           ${indexedField("$.lineage.workflowStep")} AS workflow_step,
           ${indexedField("$.settledOverride")} AS settled_override,
           ${indexedField("$.settledAt")} AS settled_at,

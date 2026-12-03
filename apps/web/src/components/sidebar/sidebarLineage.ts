@@ -1,18 +1,11 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import {
-  isSidebarListedLineage,
-  sidebarParentThreadId,
-  isLiveSubagentShell,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { isSidebarListedLineage, sidebarParentThreadId, type ThreadId } from "@t3tools/contracts";
 
 export type SidebarLineageThread = Pick<
   EnvironmentThreadShell,
   "environmentId" | "projectId" | "id" | "lineage" | "createdAt"
-> & {
-  readonly source: Parameters<typeof isLiveSubagentShell>[0];
-};
+>;
 
 /** Which candidate rows render under which parent, by thread key. */
 export interface SidebarLineageForest<T> {
@@ -143,8 +136,7 @@ export function buildSidebarLineageForest<T extends SidebarLineageThread>(input:
 }
 
 /**
- * The visible rows under `roots`, in order. A parent the user never toggled starts open while any
- * descendant is live.
+ * The visible rows under `roots`, in order. Parents start expanded unless explicitly collapsed.
  */
 export function flattenSidebarLineage<T extends SidebarLineageThread>(input: {
   readonly roots: ReadonlyArray<T>;
@@ -154,23 +146,12 @@ export function flattenSidebarLineage<T extends SidebarLineageThread>(input: {
   readonly unloadedParentKeys: ReadonlySet<string>;
 }): SidebarLineageRow<T>[] {
   const { forest, expandedByKey, unloadedParentKeys } = input;
-  const liveBelow = new Map<string, boolean>();
-  const hasLiveDescendant = (key: string): boolean => {
-    const known = liveBelow.get(key);
-    if (known !== undefined) return known;
-    const live = (forest.childrenByKey.get(key) ?? []).some(
-      (child) => isLiveSubagentShell(child.source) || hasLiveDescendant(keyOf(child)),
-    );
-    liveBelow.set(key, live);
-    return live;
-  };
-
   const rows: SidebarLineageRow<T>[] = [];
   const visit = (thread: T, parentKey: string | null, guides: ReadonlyArray<boolean>): void => {
     const key = keyOf(thread);
     const children = forest.childrenByKey.get(key) ?? [];
     const expandable = children.length > 0 || unloadedParentKeys.has(key);
-    const expanded = expandable && (expandedByKey[key] ?? hasLiveDescendant(key));
+    const expanded = expandable && expandedByKey[key] !== false;
     rows.push({ thread, key, depth: guides.length, parentKey, expandable, expanded, guides });
     if (!expanded) return;
     children.forEach((child, index) => visit(child, key, [...guides, index < children.length - 1]));

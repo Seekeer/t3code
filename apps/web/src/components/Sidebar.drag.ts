@@ -33,12 +33,18 @@ export function restrictBelowSidebarLabel(
   return transform.y < minimumY ? { ...transform, y: minimumY } : transform;
 }
 
+const nestingPrefix = "nest:";
+export const sidebarNestingTargetId = (threadKey: string) => nestingPrefix + threadKey;
+export const sidebarNestingThreadKey = (id: string) =>
+  id.startsWith(nestingPrefix) ? id.slice(nestingPrefix.length) : null;
+
 export function createSidebarCollisionDetection(
   isValidTarget: (id: string) => boolean,
   options: {
     items?: readonly SidebarListItem[];
     activationY?: number | null;
     hasExpandedBranches?: boolean;
+    canNestUnder?: (key: string) => boolean;
   } = {},
 ): CollisionDetection {
   const validity = new Map<string, boolean>();
@@ -46,13 +52,37 @@ export function createSidebarCollisionDetection(
   let previousPointerY = options.activationY;
   let boundarySection: "pinned" | "active" | undefined;
   return (args) => {
-    let collisions = closestCenter(args);
+    const pointer = args.pointerCoordinates;
+    const sortingContainers: typeof args.droppableContainers = [];
+    const nestingContainers: typeof args.droppableContainers = [];
+    for (const container of args.droppableContainers) {
+      const key = sidebarNestingThreadKey(String(container.id));
+      if (key === null) {
+        sortingContainers.push(container);
+        continue;
+      }
+      const rect = args.droppableRects.get(container.id);
+      if (!pointer || !rect) continue;
+      const inset = rect.height / 4;
+      if (
+        pointer.y >= rect.top + inset &&
+        pointer.y <= rect.bottom - inset &&
+        pointer.x >= rect.left &&
+        pointer.x <= rect.right &&
+        options.canNestUnder?.(key)
+      )
+        nestingContainers.push(container);
+    }
+    if (nestingContainers.length > 0) {
+      return pointerWithin({ ...args, droppableContainers: nestingContainers });
+    }
+    const sortingArgs = { ...args, droppableContainers: sortingContainers };
+    let collisions = closestCenter(sortingArgs);
     // A tall branch can put its center several rows away from the handle under the pointer.
     if (options.hasExpandedBranches) {
-      const hit = pointerWithin(args)[0];
+      const hit = pointerWithin(sortingArgs)[0];
       if (hit) collisions = [hit, ...collisions.filter((collision) => collision.id !== hit.id)];
     }
-    const pointer = args.pointerCoordinates;
     const items = options.items;
     const source = items?.find((item) => item.kind === "thread" && item.key === args.active.id);
     const boundary = args.droppableContainers

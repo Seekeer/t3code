@@ -63,6 +63,68 @@ const forkCases = (
   return { driver, status, instanceId, modelSelection, layer };
 });
 
+it.effect("serializes reciprocal sidebar moves without changing thread lineage", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const { modelSelection } = forkCases[0]!;
+    const first = ThreadId.make("sidebar-first");
+    const second = ThreadId.make("sidebar-second");
+    const other = ThreadId.make("sidebar-other");
+    const projectId = ProjectId.make("sidebar-project");
+    for (const id of [first, second, other]) {
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-" + id),
+        threadId: id,
+        projectId: id === other ? ProjectId.make("other-sidebar-project") : projectId,
+        title: id,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+    }
+    const move = (threadId: ThreadId, parent: ThreadId) =>
+      orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make(`move-${threadId}-${parent}`),
+        threadId,
+        moveUnderSidebarThread: parent,
+      });
+    assert.equal((yield* move(first, other).pipe(Effect.flip))._tag, "OrchestratorDispatchError");
+    const outcomes = yield* Effect.all(
+      [Effect.exit(move(first, second)), Effect.exit(move(second, first))],
+      {
+        concurrency: 2,
+      },
+    );
+    assert.lengthOf(
+      outcomes.filter((outcome) => outcome._tag === "Success"),
+      1,
+    );
+    const child = outcomes[0]._tag === "Success" ? first : second;
+    const parent = child === first ? second : first;
+    assert.deepEqual((yield* orchestrator.getThreadShell(child))?.lineage, {
+      parentThreadId: null,
+      relationshipToParent: null,
+      rootThreadId: child,
+      sidebarPlacement: { parentThreadId: parent },
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("lift-to-root"),
+      threadId: child,
+      moveToSidebarAncestor: null,
+    });
+    assert.deepEqual((yield* orchestrator.getThreadShell(child))?.lineage.sidebarPlacement, {
+      parentThreadId: null,
+    });
+  }).pipe(Effect.provide(forkCases[0]!.layer)),
+);
+
 it.effect("a persisted fork leaves PR watching with its parent until explicitly opted in", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;

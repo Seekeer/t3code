@@ -764,6 +764,15 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
         },
       },
       shell("idle-grandchild", "side-parent", null),
+      shell("older-great-grandparent", null, null, 33),
+      shell("older-destination", "older-great-grandparent", null, 32, "fork"),
+      {
+        ...shell("moved-old", null, null, 31),
+        lineage: {
+          ...shell("moved-old", null, null, 31).lineage,
+          sidebarPlacement: { parentThreadId: ThreadId.make("older-destination") },
+        },
+      },
       {
         ...shell("promoted", "parent", null),
         lineage: {
@@ -853,6 +862,9 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
         "remote-child-parent",
         "visible-grandparent",
         "side-parent",
+        "older-great-grandparent",
+        "older-destination",
+        "moved-old",
         "promoted",
       ],
     );
@@ -873,6 +885,9 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
         "remote-child-parent",
         "visible-grandparent",
         "side-parent",
+        "older-great-grandparent",
+        "older-destination",
+        "moved-old",
         "promoted",
       ],
     );
@@ -882,7 +897,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
       ThreadId.make("visible-grandparent"),
     ]);
     assert.deepEqual(withoutOld?.olderSettled?.counts, [
-      { projectId: ProjectId.make("project"), count: 2 },
+      { projectId: ProjectId.make("project"), count: 5 },
     ]);
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );

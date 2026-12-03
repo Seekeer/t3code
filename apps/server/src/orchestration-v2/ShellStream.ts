@@ -192,6 +192,7 @@ interface ShellTrimFacts {
   readonly subagentThreadIds: Set<string>;
   /** Only the store's index knows these; shells alone leave it empty. */
   readonly remoteTaskParentIds: ReadonlySet<string>;
+  readonly explicitSidebarBranchIds: ReadonlySet<ThreadId>;
   /** Undefined when no thread is settled, so none is older. */
   readonly olderSettledBeforeMs: number | undefined;
   readonly olderSettledCounts: ReadonlyArray<OrchestrationV2OlderSettledCount>;
@@ -232,9 +233,27 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
     subagentParentIds,
     subagentThreadIds,
     remoteTaskParentIds,
+    explicitSidebarBranchIds: explicitSidebarBranchIds(rows),
     olderSettledBeforeMs,
     olderSettledCounts: Array.from(counts, ([projectId, count]) => ({ projectId, count })),
   };
+}
+
+// A moved child may belong to a different provider family than its sidebar parent.
+function explicitSidebarBranchIds(rows: ReadonlyArray<ShellTrimRow>): ReadonlySet<ThreadId> {
+  const kept = new Set<ThreadId>();
+  let byId: ReadonlyMap<ThreadId, ShellTrimRow> | undefined;
+  for (const row of rows) {
+    if (row.lineage.sidebarPlacement?.parentThreadId == null) continue;
+    byId ??= new Map(rows.map((entry) => [entry.id, entry]));
+    let current: ShellTrimRow | undefined = row;
+    while (current?.projectId === row.projectId && !kept.has(current.id)) {
+      kept.add(current.id);
+      const parentId = sidebarParentThreadId(current.lineage);
+      current = parentId === null ? undefined : byId.get(parentId);
+    }
+  }
+  return kept;
 }
 
 function hiddenChildAncestorIds(
@@ -251,12 +270,16 @@ function hiddenChildAncestorIds(
 
 function omitIdleSubagentShellsWith(
   threads: ReadonlyArray<OrchestrationV2ThreadShell>,
-  facts: Pick<ShellTrimFacts, "subagentParentIds" | "remoteTaskParentIds">,
+  facts: Pick<
+    ShellTrimFacts,
+    "subagentParentIds" | "remoteTaskParentIds" | "explicitSidebarBranchIds"
+  >,
 ): ReadonlyArray<OrchestrationV2ThreadShell> {
   return threads.filter(
     (thread) =>
       thread.lineage.relationshipToParent !== "subagent" ||
       thread.lineage.sidebarPlacement !== undefined ||
+      facts.explicitSidebarBranchIds.has(thread.id) ||
       isLiveSubagentShell(thread) ||
       facts.subagentParentIds.has(thread.id) ||
       facts.remoteTaskParentIds.has(thread.id),
@@ -271,7 +294,10 @@ function omitOlderSettledShellsWith(
   },
   facts: Pick<
     ShellTrimFacts,
-    "olderSettledBeforeMs" | "olderSettledCounts" | "remoteTaskParentIds"
+    | "olderSettledBeforeMs"
+    | "olderSettledCounts"
+    | "remoteTaskParentIds"
+    | "explicitSidebarBranchIds"
   >,
 ): {
   readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
@@ -283,6 +309,7 @@ function omitOlderSettledShellsWith(
   const threads = input.threads.filter(
     (thread) =>
       !isOlderSettledThreadShell(thread, beforeMs) ||
+      facts.explicitSidebarBranchIds.has(thread.id) ||
       thread.pinnedAt != null ||
       (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs) ||
       isLiveSubagentShell(thread) ||
@@ -427,6 +454,7 @@ function shellSubscriberThreadIds(
       entry.lineage.relationshipToParent === "subagent" &&
       (!options.omitIdleSubagents ||
         entry.lineage.sidebarPlacement !== undefined ||
+        facts.explicitSidebarBranchIds.has(entry.id) ||
         entry.mayBeLive ||
         entry.hasRemoteTasks ||
         facts.subagentParentIds.has(entry.id)),
@@ -445,6 +473,7 @@ function shellSubscriberThreadIds(
       : !options.omitOlderSettled ||
           beforeMs === undefined ||
           !isOlderSettledThreadShell(entry, beforeMs) ||
+          facts.explicitSidebarBranchIds.has(entry.id) ||
           entry.pinnedAt != null ||
           entry.snoozedUntil != null ||
           entry.mayBeLive ||

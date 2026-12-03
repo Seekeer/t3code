@@ -497,6 +497,91 @@ describe("sidebar thread menu", () => {
 });
 
 describe("nested conversation branches", () => {
+  it("nests a dragged conversation under the row at the pointer", async () => {
+    using _drafts = isolateComposerDrafts();
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: false });
+    const previousUi = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(previousUi, true));
+
+    const owner = project("drag-nesting");
+    const source = threadShell(owner.id, 0);
+    const target = threadShell(owner.id, 1);
+    const move = vi.fn().mockResolvedValue({ _tag: "Success" });
+    vi.mocked(useOrchestrationCommand).mockReturnValue(move);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useProjects).mockReturnValue([owner]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([source, target]);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([owner.environmentId]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          owner.environmentId,
+          {
+            environment: { capabilities: { sidebarThreadNesting: true } },
+          } as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    const sidebar = () => (
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
+    );
+    await using screen = await render(sidebar());
+    const row = (id: ThreadId) =>
+      screen.container.querySelector<HTMLElement>(`[data-sidebar-row="local:${id}"]`)!;
+    const pointer = (node: HTMLElement, type: string, clientY: number, buttons: number) => {
+      const bounds = node.getBoundingClientRect();
+      return act(() =>
+        node.dispatchEvent(
+          new PointerEvent(type, {
+            isPrimary: true,
+            pointerId: 1,
+            pointerType: "mouse",
+            bubbles: true,
+            clientX: bounds.left + bounds.width / 2,
+            clientY,
+            buttons,
+          }),
+        ),
+      );
+    };
+    const sourceBounds = row(source.id).getBoundingClientRect();
+    const sourceY = sourceBounds.top + sourceBounds.height / 2;
+    await pointer(row(source.id), "pointerdown", sourceY, 1);
+    await pointer(row(source.id), "pointermove", sourceY + 8, 1);
+    const targetBounds = row(target.id).getBoundingClientRect();
+    const targetY = targetBounds.top + targetBounds.height / 2;
+    await pointer(row(target.id), "pointermove", targetY, 1);
+    await pointer(row(target.id), "pointerup", targetY, 0);
+    // Synthetic pointer events do not produce the click that ends drag click suppression.
+    await act(() => row(target.id).click());
+    await vi.waitFor(() =>
+      expect(move).toHaveBeenCalledWith({
+        environmentId: source.environmentId,
+        input: { threadId: source.id, moveUnderSidebarThread: target.id },
+      }),
+    );
+
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      {
+        ...source,
+        lineage: { ...source.lineage, sidebarPlacement: { parentThreadId: target.id } },
+      },
+      target,
+    ]);
+    await screen.rerender(sidebar());
+    expect(row(source.id).dataset.sidebarParent).toBe(`local:${target.id}`);
+  });
+
   it.each([
     { relationship: "fork", state: "snoozed", action: "unsnooze" },
     { relationship: "subagent", state: "snoozed", action: "unsnooze" },
@@ -684,6 +769,7 @@ describe("sidebar settled pagination", () => {
           {
             scratchWorkspaceRoot: null,
             shellThreadFamilies: false,
+            environment: { capabilities: {} },
           } as unknown as EnvironmentServerConfig,
         ],
       ]),

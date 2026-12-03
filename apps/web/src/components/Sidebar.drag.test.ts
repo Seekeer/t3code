@@ -5,6 +5,7 @@ import {
   createSidebarCollisionDetection,
   createSidebarSortingStrategy,
   restrictBelowSidebarLabel,
+  sidebarNestingTargetId,
 } from "./Sidebar.drag";
 import {
   resolveSidebarDropTarget,
@@ -113,6 +114,25 @@ describe("sidebar collision detection", () => {
     expect(
       createSidebarCollisionDetection(() => true, { hasExpandedBranches: true })(args)[0]?.id,
     ).toBe("blocked");
+  });
+
+  it("uses the center of the actual thread row for nesting and keeps its edge for sorting", () => {
+    const args = collisionArgs();
+    const id = sidebarNestingTargetId("blocked");
+    const target = args.collisionRect;
+    const container = args.droppableContainers.find((entry) => entry.id === "blocked")!;
+    const detector = createSidebarCollisionDetection(() => true, {
+      canNestUnder: (key) => key === "blocked",
+    });
+    const detectAt = (offset: number) =>
+      detector({
+        ...args,
+        pointerCoordinates: { x: 130, y: target.top + offset },
+        droppableContainers: [...args.droppableContainers, { ...container, id, key: id }],
+        droppableRects: new Map([...args.droppableRects, [id, target]]),
+      })[0]?.id;
+    expect(detectAt(target.height / 2)).toBe(id);
+    expect(detectAt(3)).toBe("blocked");
   });
 
   it.each([

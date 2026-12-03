@@ -232,6 +232,7 @@ import {
   createSidebarCollisionDetection,
   createSidebarSortingStrategy,
   restrictBelowSidebarLabel,
+  sidebarNestingThreadKey,
 } from "./Sidebar.drag";
 import { SidebarPointerSensor } from "./Sidebar.pointer";
 import { createSidebarListMotion } from "./Sidebar.motion";
@@ -1096,6 +1097,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
+  const moveSidebarThread = async (
+    environmentId: EnvironmentId,
+    input: Pick<
+      Parameters<typeof updateThreadMetadata>[0]["input"],
+      "threadId" | "moveToSidebarAncestor" | "moveUnderSidebarThread"
+    >,
+  ) => {
+    const result = await updateThreadMetadata({ environmentId, input });
+    if (result._tag === "Success") return true;
+    if (!isAtomCommandInterrupted(result)) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt("Could not move thread"),
+          description:
+            thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt("An error occurred."),
+        }),
+      );
+    }
+    return false;
+  };
   const setThreadTag = useOrchestrationCommand(threadEnvironment.setTag, "thread tag");
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
@@ -2257,6 +2279,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     previousShelfExpansionKeyRef.current = shelfExpansionKey;
     listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
   }, [listMotionPass, shelfExpansionKey]);
+  const canNestThreadUnder = (sourceKey: string, parentKey: string) => {
+    const source = threadByKey.get(sourceKey);
+    const parent = threadByKey.get(parentKey);
+    const section = sectionByThreadKey.get(sourceKey);
+    if (
+      source === undefined ||
+      parent === undefined ||
+      section === undefined ||
+      source.environmentId !== parent.environmentId ||
+      source.projectId !== parent.projectId ||
+      serverConfigs.get(source.environmentId)?.environment.capabilities.sidebarThreadNesting !==
+        true ||
+      lineageRowByKey.get(sourceKey)?.parentKey === parentKey
+    )
+      return false;
+    let key = parentKey;
+    while (key !== sourceKey) {
+      const row = lineageRowByKey.get(key);
+      if (!row) return false;
+      if (row.parentKey === null) return sectionByThreadKey.get(key) === section;
+      key = row.parentKey;
+    }
+    return false;
+  };
   const handleThreadDragOver = (event: DragOverEvent) => {
     const target = event.over
       ? resolveSidebarDropTarget(sidebarListItems, String(event.active.id), String(event.over.id))
@@ -2325,12 +2371,34 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         items: sidebarListItems,
         activationY: dragActivationY ?? null,
         hasExpandedBranches: nestedRowsByTopKey.size > 0,
+        canNestUnder: (key) => canNestThreadUnder(draggedThreadKey, key),
       },
     );
   })();
-  const handleThreadDragEnd = (event: DragEndEvent) => {
-    if (projectFolders !== null) return;
+  const handleThreadDragEnd = async (event: DragEndEvent) => {
     const activeKey = String(event.active.id);
+    const parentKey = event.over === null ? null : sidebarNestingThreadKey(String(event.over.id));
+    if (parentKey !== null) {
+      const source = threadByKey.get(activeKey);
+      const parent = threadByKey.get(parentKey);
+      if (
+        !source ||
+        !parent ||
+        !canNestThreadUnder(activeKey, parentKey) ||
+        !checkThreadOperations([source])
+      )
+        return;
+      if (
+        await moveSidebarThread(source.environmentId, {
+          threadId: source.id,
+          moveUnderSidebarThread: parent.id,
+        })
+      ) {
+        setThreadLineageExpanded(parentKey, true);
+      }
+      return;
+    }
+    if (projectFolders !== null || lineageRowByKey.get(activeKey)?.depth !== 0) return;
     const activeSection = sectionByThreadKey.get(activeKey);
     const target =
       event.over === null
@@ -2987,25 +3055,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             const grandparent = parentRow.parentKey
               ? lineageRowByKey.get(parentRow.parentKey)
               : undefined;
-            const result = await updateThreadMetadata({
-              environmentId: threadRef.environmentId,
-              input: {
-                threadId: thread.id,
-                moveToSidebarAncestor:
-                  clicked.value === "move-up" ? (grandparent?.thread.id ?? null) : null,
-              },
+            await moveSidebarThread(threadRef.environmentId, {
+              threadId: thread.id,
+              moveToSidebarAncestor:
+                clicked.value === "move-up" ? (grandparent?.thread.id ?? null) : null,
             });
-            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-              toastManager.add(
-                stackedThreadToast({
-                  type: "error",
-                  title: gt("Could not move thread"),
-                  description:
-                    thrownErrorMessage(squashAtomCommandFailure(result), m) ??
-                    gt("An error occurred."),
-                }),
-              );
-            }
             return;
           }
           case "new-tag":
@@ -3765,6 +3819,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         <RowComponent
                           key={threadKey}
                           sortableId={threadKey}
+                          nestingEnabled={
+                            serverConfigs.get(thread.environmentId)?.environment.capabilities
+                              .sidebarThreadNesting === true
+                          }
                           contextDrag={isContextDrag}
                           sortableDisabled={
                             renamingThreadKey === threadKey ||

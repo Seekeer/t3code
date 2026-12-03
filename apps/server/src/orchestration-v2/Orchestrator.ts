@@ -121,6 +121,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ProjectStore from "./ProjectStore.ts";
@@ -1694,6 +1695,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+  const sidebarMoves = yield* Semaphore.make(1);
   const messageIntake = yield* KeyedLock.make<ThreadId>();
   // Read once: the policy is fixed for the server's life, and dispatch takes it as an input.
   const { managedPolicy } = serverSettings;
@@ -4590,6 +4592,37 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.threadId} branch changed before the metadata update could be applied.`,
       });
     }
+    if (command.type === "thread.metadata.update" && command.moveUnderSidebarThread !== undefined) {
+      const parent = yield* findThread(command.moveUnderSidebarThread);
+      const isAvailable = (candidate: OrchestrationV2AppThread) =>
+        candidate.projectId === thread.projectId &&
+        candidate.deletedAt === null &&
+        candidate.archivedAt === null &&
+        candidate.lineage.sideChat !== true &&
+        candidate.lineage.workflowStep !== true;
+      const invalid = new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause:
+          "A thread can only move under an available thread in the same project outside its own branch.",
+      });
+      if (
+        command.moveToSidebarAncestor !== undefined ||
+        !parent ||
+        !isAvailable(parent) ||
+        !isAvailable(thread)
+      ) {
+        return yield* invalid;
+      }
+      const visited = new Set([thread.id]);
+      let ancestor: OrchestrationV2AppThread | null = parent;
+      while (ancestor !== null) {
+        if (visited.has(ancestor.id)) return yield* invalid;
+        visited.add(ancestor.id);
+        const parentId = sidebarParentThreadId(ancestor.lineage);
+        ancestor = parentId === null ? null : yield* findThread(parentId);
+      }
+    }
     if (command.type === "thread.metadata.update" && command.moveToSidebarAncestor !== undefined) {
       const target = command.moveToSidebarAncestor;
       let ancestorId = sidebarParentThreadId(thread.lineage);
@@ -4614,7 +4647,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (
         thread.lineage.sideChat ||
         thread.lineage.workflowStep ||
-        thread.lineage.parentThreadId === null ||
+        sidebarParentThreadId(thread.lineage) === null ||
         !validTarget
       ) {
         return yield* new OrchestratorDispatchError({
@@ -5244,6 +5277,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           };
         }
         case "thread.metadata.update": {
+          const sidebarParent = command.moveUnderSidebarThread ?? command.moveToSidebarAncestor;
           const previousRecovery =
             thread.limitRecovery?.runId === command.limitRecovery?.runId &&
             thread.limitRecovery?.resetAt === command.limitRecovery?.resetAt
@@ -5263,12 +5297,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   };
           return {
             ...thread,
-            ...(command.moveToSidebarAncestor === undefined
+            ...(sidebarParent === undefined
               ? {}
               : {
                   lineage: {
                     ...thread.lineage,
-                    sidebarPlacement: { parentThreadId: command.moveToSidebarAncestor },
+                    sidebarPlacement: { parentThreadId: sidebarParent },
                   },
                 }),
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
@@ -16902,10 +16936,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       yield* awaitLatestRunCapture(command.sourceThreadId);
     }
-    const dispatch = threadDispatch.withLock(
+    const threadLocked = threadDispatch.withLock(
       commandThreadId(command),
       dispatchWithReceiptEffect(command),
     );
+    // Concurrent moves must validate against the latest committed parent graph.
+    const dispatch =
+      command.type === "thread.metadata.update" &&
+      (command.moveToSidebarAncestor !== undefined || command.moveUnderSidebarThread !== undefined)
+        ? sidebarMoves.withPermit(threadLocked)
+        : threadLocked;
     // A fork holds its source's lock, so a source deletion and its fork never interleave. A
     // parent's lock comes before its side chats' locks. A side chat fork from a side chat or a
     // fork onto an existing thread would invert that order; dispatch rejects both, so they skip it.

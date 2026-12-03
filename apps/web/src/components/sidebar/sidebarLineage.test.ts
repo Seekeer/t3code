@@ -21,7 +21,6 @@ function thread(
     readonly root?: string;
     readonly sideChat?: boolean;
     readonly createdAt?: string;
-    readonly live?: boolean;
   } = {},
 ): SidebarLineageThread {
   return {
@@ -44,13 +43,7 @@ function thread(
           }),
       ...(options.sideChat ? { sideChat: true } : {}),
     },
-    source: {
-      activityRunStatus: options.live ? "running" : null,
-      status: "completed",
-      pendingRuntimeRequest: null,
-      pendingBackgroundTasks: [],
-    },
-  } as SidebarLineageThread;
+  };
 }
 
 const key = (id: string) => `${environmentId}:${id}`;
@@ -221,23 +214,15 @@ describe("buildSidebarLineageForest", () => {
 });
 
 describe("flattenSidebarLineage", () => {
-  it("opens parents with live descendants until the user toggles them", () => {
+  it("opens every level by default and respects explicit collapses", () => {
     const threads = [
-      thread("idle-root"),
-      thread("idle-child", { parent: "idle-root" }),
-      thread("live-root"),
-      thread("middle", { parent: "live-root" }),
-      thread("live-grandchild", { parent: "middle", root: "live-root", live: true }),
+      thread("root"),
+      thread("fork", { parent: "root", relationship: "fork" }),
+      thread("worker", { parent: "fork", root: "root" }),
     ];
-    expect(tree(threads).shape).toEqual([
-      "idle-root",
-      "live-root",
-      "  middle",
-      "    live-grandchild",
-    ]);
-    expect(
-      tree(threads, { expanded: { [key("live-root")]: false, [key("idle-root")]: true } }).shape,
-    ).toEqual(["idle-root", "  idle-child", "live-root"]);
+    expect(tree(threads).shape).toEqual(["root", "  fork", "    worker"]);
+    expect(tree(threads, { expanded: { [key("fork")]: false } }).shape).toEqual(["root", "  fork"]);
+    expect(tree(threads, { expanded: { [key("root")]: false } }).shape).toEqual(["root"]);
   });
 
   it("marks parents expandable from known children or omitted idle ones", () => {
@@ -248,9 +233,10 @@ describe("flattenSidebarLineage", () => {
       },
     );
     expect(rows.map((row) => [row.thread.id, row.expandable, row.expanded])).toEqual([
-      ["parent", true, false],
+      ["parent", true, true],
+      ["child", false, false],
       ["lone", false, false],
-      ["idle", true, false],
+      ["idle", true, true],
     ]);
   });
 
@@ -284,7 +270,7 @@ describe("resolveSidebarLineageRowKey", () => {
       thread("child", { parent: "root" }),
       thread("grandchild", { parent: "child", root: "root" }),
     ];
-    const { forest, rows } = tree(threads, { expanded: { [key("root")]: true } });
+    const { forest, rows } = tree(threads, { expanded: { [key("child")]: false } });
     const rendered = new Set(rows.map((row) => row.key));
     expect(resolveSidebarLineageRowKey(key("child"), forest, rendered)).toBe(key("child"));
     expect(resolveSidebarLineageRowKey(key("grandchild"), forest, rendered)).toBe(key("child"));
