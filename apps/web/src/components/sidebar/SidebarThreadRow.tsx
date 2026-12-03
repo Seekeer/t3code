@@ -526,32 +526,51 @@ type SortableThreadRowProps = Omit<SidebarThreadRowProps, "sortable"> & {
   sortableId: string;
   sortableDisabled: boolean;
   contextDrag: boolean;
+  showInsertionMarker?: boolean;
   children?: ReactNode;
 };
+
+function insertionMarkerClass(edge: "before" | "after" | undefined) {
+  return (
+    edge &&
+    cn(
+      "relative after:pointer-events-none after:absolute after:inset-x-2 after:z-30 after:h-0.5 after:rounded-full after:bg-primary",
+      edge === "before" ? "after:top-0" : "after:bottom-0",
+    )
+  );
+}
 
 // Takes the row's props rather than a render function: a closure from the
 // sidebar body is new on every sidebar render, which rebuilt the bag and
 // re-rendered every memoized row with it.
 export function SortableThreadRow(props: SortableThreadRowProps) {
-  const { sortableId, sortableDisabled, contextDrag, children, ...rowProps } = props;
+  const { sortableId, sortableDisabled, contextDrag, showInsertionMarker, children, ...rowProps } =
+    props;
   const grouped = rowProps.lineageExpanded != null;
   const canOperateThread = useEnvironmentScope(
     rowProps.thread.environmentId,
     AuthOrchestrationOperateScope,
   );
-  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: sortableId,
-    disabled:
-      sortableDisabled || !canOperateThread
-        ? SIDEBAR_SORTABLE_DRAG_DISABLED
-        : SIDEBAR_SORTABLE_DRAG_ENABLED,
-    animateLayoutChanges: animateSidebarLayoutChanges,
-  });
+  const { activeIndex, index, isOver, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({
+      id: sortableId,
+      disabled:
+        sortableDisabled || !canOperateThread
+          ? SIDEBAR_SORTABLE_DRAG_DISABLED
+          : SIDEBAR_SORTABLE_DRAG_ENABLED,
+      animateLayoutChanges: animateSidebarLayoutChanges,
+    });
   // dnd-kit memoizes each field but not the bag, so the memoized row would
   // rerender on every shell update without this.
   const layoutTransform = contextDrag ? null : transform;
   const layoutTransition = contextDrag && isDragging ? "transform 150ms ease-out" : transition;
   const dragging = isDragging && !contextDrag;
+  const insertionEdge =
+    showInsertionMarker && isOver && activeIndex >= 0 && activeIndex !== index
+      ? activeIndex < index
+        ? "after"
+        : "before"
+      : undefined;
   const groupStyle = grouped
     ? sortableStyle(layoutTransform, layoutTransition, dragging)
     : undefined;
@@ -582,6 +601,7 @@ export function SortableThreadRow(props: SortableThreadRowProps) {
       thread={thread}
       sortable={bag}
       grouped={grouped}
+      insertionEdge={grouped ? undefined : insertionEdge}
     />
   );
   if (!grouped) return row;
@@ -590,7 +610,12 @@ export function SortableThreadRow(props: SortableThreadRowProps) {
     <li
       ref={setNodeRef}
       style={groupStyle}
-      className={cn("list-none", isDragging && "relative z-20")}
+      data-sidebar-insertion={insertionEdge}
+      className={cn(
+        "list-none",
+        isDragging && "relative z-20",
+        insertionMarkerClass(insertionEdge),
+      )}
     >
       <ul role="presentation" className="flex flex-col gap-px">
         {row}
@@ -602,7 +627,14 @@ export function SortableThreadRow(props: SortableThreadRowProps) {
 
 /** Nested rows can be moved into another branch, outside the sortable order. */
 export function NestedThreadRow(props: SortableThreadRowProps) {
-  const { sortableId, sortableDisabled, contextDrag, children: _children, ...rowProps } = props;
+  const {
+    sortableId,
+    sortableDisabled,
+    contextDrag,
+    showInsertionMarker: _showInsertionMarker,
+    children: _children,
+    ...rowProps
+  } = props;
   const thread =
     useThreadShell(scopeThreadRef(rowProps.thread.environmentId, rowProps.thread.id)) ??
     rowProps.thread;
@@ -704,6 +736,7 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: 
 
 type SidebarThreadRowProps = {
   grouped?: boolean;
+  insertionEdge?: "before" | "after" | undefined;
   nestingEnabled?: boolean;
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
@@ -1489,6 +1522,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     return (
       <li
         data-thread-item={threadKey}
+        data-sidebar-insertion={props.insertionEdge}
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
         className={cn(
@@ -1496,6 +1530,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
           sortable?.isDragging && "relative z-20",
           lineageDepth > 0 && "relative",
+          insertionMarkerClass(props.insertionEdge),
         )}
       >
         {lineageGuides}
@@ -1705,6 +1740,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   return (
     <li
       data-thread-item={threadKey}
+      data-sidebar-insertion={props.insertionEdge}
       {...sortableRootProps}
       {...(fileDropHandlers ?? {})}
       // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows
@@ -1714,6 +1750,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         metaLineEmpty && "[contain-intrinsic-size:auto_60px]",
         sortable?.isDragging && "relative z-20",
         lineageDepth > 0 && "relative",
+        insertionMarkerClass(props.insertionEdge),
       )}
     >
       {lineageGuides}

@@ -43,7 +43,7 @@ export function createSidebarCollisionDetection(
   options: {
     items?: readonly SidebarListItem[];
     activationY?: number | null;
-    hasExpandedBranches?: boolean;
+    preferPointer?: boolean;
     canNestUnder?: (key: string) => boolean;
   } = {},
 ): CollisionDetection {
@@ -79,7 +79,7 @@ export function createSidebarCollisionDetection(
     const sortingArgs = { ...args, droppableContainers: sortingContainers };
     let collisions = closestCenter(sortingArgs);
     // A tall branch can put its center several rows away from the handle under the pointer.
-    if (options.hasExpandedBranches) {
+    if (options.preferPointer) {
       const hit = pointerWithin(sortingArgs)[0];
       if (hit) collisions = [hit, ...collisions.filter((collision) => collision.id !== hit.id)];
     }

@@ -50,6 +50,7 @@ export function SidebarSectionPlaceholder(props: {
   label: string;
   showHint: boolean;
   isDropTarget: boolean;
+  staticPreview?: boolean;
 }) {
   return (
     <SortableSidebarMarker
@@ -58,7 +59,10 @@ export function SidebarSectionPlaceholder(props: {
       className="relative mx-0.5 -mb-px h-0"
       // Revealing on every drag scrolls the list out from under the pointer.
       revealOverflow={
-        props.marker === "settled-placeholder" && props.showHint && props.isDropTarget
+        props.marker === "settled-placeholder" &&
+        props.showHint &&
+        props.isDropTarget &&
+        !props.staticPreview
       }
     >
       {props.showHint ? (
@@ -80,6 +84,7 @@ export function SidebarDragBoundary(props: {
   label: string;
   visible: boolean;
   isDropTarget: boolean;
+  staticPreview?: boolean;
 }) {
   return (
     <SortableSidebarMarker
@@ -88,7 +93,13 @@ export function SidebarDragBoundary(props: {
       className="pointer-events-none relative mx-0.5 -mb-px h-0"
     >
       {props.visible ? (
-        <div className="sidebar-drag-boundary-label absolute inset-x-2 top-1 flex h-4 items-center gap-2">
+        <div
+          className={cn(
+            "sidebar-drag-boundary-label absolute inset-x-2 top-1 flex h-4 items-center gap-2",
+            props.staticPreview &&
+              (props.isDropTarget ? "z-30 rounded bg-sidebar px-1" : "opacity-0"),
+          )}
+        >
           <span
             className={cn(
               "shrink-0 text-xs font-medium",

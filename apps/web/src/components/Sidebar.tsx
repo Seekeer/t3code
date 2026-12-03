@@ -1232,6 +1232,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     readonly activationY: number | null;
     readonly targetSection: SidebarSection | null;
     readonly contextDrag: boolean;
+    readonly staticPreview: boolean;
   } | null>(null);
   const dragSensorRef = useRef<SidebarPointerSensor | null>(null);
   const contextDragKeyRef = useRef<string | null>(null);
@@ -1983,7 +1984,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectFolders !== null ||
     dragState?.contextDrag === true ||
     dragState?.activeSection === "working";
-  const dragTargetSection = isContextDrag ? null : (dragState?.targetSection ?? null);
+  const staticDragPreview = dragState?.staticPreview === true;
+  const draggedRow = dragState === null ? undefined : lineageRowByKey.get(dragState.activeKey);
+  const showsShelfTargets = !isContextDrag && draggedRow?.depth === 0;
+  const dragTargetSection = showsShelfTargets ? (dragState?.targetSection ?? null) : null;
   const finishThreadDrag = (started: boolean) => {
     dragSensorRef.current = null;
     contextDragKeyRef.current = null;
@@ -2028,16 +2032,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ? current
         : { ...current, contextDrag },
     );
-    if (!contextDrag) {
+    const ref = parseScopedThreadKey(contextDragKeyRef.current ?? "");
+    const staticPreview =
+      ref !== null &&
+      serverConfigs.get(ref.environmentId)?.environment.capabilities.sidebarThreadNesting === true;
+    if (!contextDrag && !staticPreview) {
       endThreadContextDrag();
       return false;
     }
-    restoreDragScroll();
-    const threads = contextDragThreads();
-    const threadRef = parseScopedThreadKey(contextDragKeyRef.current ?? "");
-    const title = (threadRef && readThreadShell(threadRef)?.title.trim()) || gt("Thread");
-    moveThreadContextDragGhost(point, { title, count: threads.length });
-    return true;
+    if (contextDrag) restoreDragScroll();
+    const title = (ref && readThreadShell(ref)?.title.trim()) || gt("Thread");
+    moveThreadContextDragGhost(point, {
+      title,
+      count: contextDrag ? contextDragThreads().length : 1,
+    });
+    return contextDrag;
   };
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
     if (!pointerOutsideThreadList(point)) return false;
@@ -2166,6 +2175,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     contextDragKeyRef.current = activeKey;
     const activeSection = sectionByThreadKey.get(activeKey);
     if (activeSection === undefined) return;
+    const activeEnvironment = threadByKey.get(activeKey)?.environmentId;
     listMotionRef.current?.suspend();
     const list = threadListRef.current;
     const viewport = list?.closest('[data-slot="scroll-area-viewport"]');
@@ -2184,6 +2194,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       activeSection,
       targetSection: activeSection,
       contextDrag: false,
+      staticPreview:
+        activeEnvironment !== undefined &&
+        serverConfigs.get(activeEnvironment)?.environment.capabilities.sidebarThreadNesting ===
+          true,
       occurredAt: new Date().toISOString(),
       activationY:
         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
@@ -2247,13 +2261,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   }
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the dnd-kit drag sensor when the dragged row leaves the list
   useEffect(() => {
-    if (
-      dragState !== null &&
-      !sidebarListItems.some((item) => item.kind === "thread" && item.key === dragState.activeKey)
-    ) {
+    if (dragState !== null && !lineageRowByKey.has(dragState.activeKey)) {
       cancelThreadDrag();
     }
-  }, [cancelThreadDrag, dragState, sidebarListItems]);
+  }, [cancelThreadDrag, dragState, lineageRowByKey]);
   // Only order, section, or draft changes need layout reads and motion.
   const listMotionLayoutKey = [
     sidebarListItemsKey,
@@ -2308,7 +2319,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? resolveSidebarDropTarget(sidebarListItems, String(event.active.id), String(event.over.id))
       : null;
     setDragState((current) =>
-      current === null || current.activeKey !== String(event.active.id)
+      current === null ||
+      current.activeKey !== String(event.active.id) ||
+      current.targetSection === (target?.section ?? null)
         ? current
         : { ...current, targetSection: target?.section ?? null },
     );
@@ -2316,7 +2329,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const sortableIds = sidebarListItems.map(sidebarListItemId);
   // Keep non-drag orders constant to preserve sorting strategy and row identity during streaming.
   const { settledOrder: draggedSettledOrder, activeOrder: draggedActiveOrder } =
-    dragState === null
+    dragState === null || staticDragPreview
       ? NO_DRAGGED_ORDERS
       : resolveDraggedOrders({
           drag: dragState,
@@ -2328,7 +2341,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const sidebarSortingStrategy = createSidebarSortingStrategy({
     items: sidebarListItems,
     expandedGroups: nestedRowsByTopKey,
-    enabled: !isContextDrag,
+    enabled: !isContextDrag && !staticDragPreview,
     boundaryLabelHeight: SIDEBAR_DRAG_LABEL_HEIGHT,
     settledOrder: draggedSettledOrder,
     ...(draggedActiveOrder === undefined ? {} : { activeOrder: draggedActiveOrder }),
@@ -2370,7 +2383,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       {
         items: sidebarListItems,
         activationY: dragActivationY ?? null,
-        hasExpandedBranches: nestedRowsByTopKey.size > 0,
+        preferPointer: staticDragPreview || nestedRowsByTopKey.size > 0,
         canNestUnder: (key) => canNestThreadUnder(draggedThreadKey, key),
       },
     );
@@ -3823,7 +3836,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             serverConfigs.get(thread.environmentId)?.environment.capabilities
                               .sidebarThreadNesting === true
                           }
-                          contextDrag={isContextDrag}
+                          contextDrag={isContextDrag || staticDragPreview}
+                          showInsertionMarker={staticDragPreview && !isContextDrag}
                           sortableDisabled={
                             renamingThreadKey === threadKey ||
                             !draggableThreadKeys.has(threadKey) ||
@@ -3934,7 +3948,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           .get(threadShellKey(thread))
                           ?.map((row) => renderThreadTreeRow(row.thread, section, folderRow, row)),
                       );
-                    const from = isContextDrag ? null : (dragState?.activeSection ?? null);
+                    const from = showsShelfTargets ? (dragState?.activeSection ?? null) : null;
                     const items: ReactNode[] = [
                       <SidebarDraftBlock
                         key="draft-sessions"
@@ -3989,7 +4003,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               marker="pinned-header"
                               label={gt("Pinned", { $context: "sidebar section" })}
                               visible={from !== null}
-                              isDropTarget={dragTargetSection === "pinned"}
+                              isDropTarget={
+                                dragTargetSection === "pinned" &&
+                                (!staticDragPreview || from !== "pinned")
+                              }
+                              staticPreview={staticDragPreview}
                             />,
                           );
                           break;
@@ -4000,7 +4018,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               marker="pinned-divider"
                               label={gt("Active", { $context: "sidebar section" })}
                               visible={from !== null}
-                              isDropTarget={dragTargetSection === "active"}
+                              isDropTarget={
+                                dragTargetSection === "active" &&
+                                (!staticDragPreview || from !== "active")
+                              }
+                              staticPreview={staticDragPreview}
                             />,
                           );
                           break;
@@ -4013,7 +4035,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               showHint={
                                 from !== null &&
                                 (activeThreads.length === 0 ||
-                                  (from === "active" &&
+                                  (!staticDragPreview &&
+                                    from === "active" &&
                                     activeThreads.length === 1 &&
                                     dragTargetSection !== null &&
                                     dragTargetSection !== "active"))
@@ -4080,12 +4103,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               showHint={
                                 from !== null &&
                                 (renderedSettledThreads.length === 0 ||
-                                  (from === "settled" &&
+                                  (!staticDragPreview &&
+                                    from === "settled" &&
                                     renderedSettledThreads.length === 1 &&
                                     dragTargetSection !== null &&
                                     dragTargetSection !== "settled"))
                               }
                               isDropTarget={dragTargetSection === "settled"}
+                              staticPreview={staticDragPreview}
                             />,
                           );
                           break;

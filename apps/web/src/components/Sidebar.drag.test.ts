@@ -111,9 +111,9 @@ describe("sidebar collision detection", () => {
       pointerCoordinates: { x: 130, y: target.top + 41 },
     };
     expect(closestCenter(args)[0]?.id).not.toBe("blocked");
-    expect(
-      createSidebarCollisionDetection(() => true, { hasExpandedBranches: true })(args)[0]?.id,
-    ).toBe("blocked");
+    expect(createSidebarCollisionDetection(() => true, { preferPointer: true })(args)[0]?.id).toBe(
+      "blocked",
+    );
   });
 
   it("uses the center of the actual thread row for nesting and keeps its edge for sorting", () => {
