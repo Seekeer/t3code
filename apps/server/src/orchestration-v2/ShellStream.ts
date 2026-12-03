@@ -380,17 +380,32 @@ function omittedChildParents(
   kept: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id">>,
 ): ReadonlyArray<ThreadId> {
   const keptIds = new Set(kept.map((thread) => thread.id));
+  const byId = new Map(rows.map((row) => [row.id, row]));
   const parentIds = new Set<ThreadId>();
   for (const row of rows) {
-    const parentId = row.lineage.parentThreadId;
-    if (
-      row.lineage.relationshipToParent !== null &&
-      row.lineage.sideChat !== true &&
-      row.lineage.workflowStep !== true &&
-      parentId &&
-      !keptIds.has(row.id)
-    ) {
-      parentIds.add(parentId);
+    if (keptIds.has(row.id) || row.lineage.sideChat || row.lineage.workflowStep) continue;
+    let parentId = row.lineage.parentThreadId;
+    const visited = new Set([row.id]);
+    while (parentId !== null && !visited.has(parentId)) {
+      visited.add(parentId);
+      const parent = byId.get(parentId);
+      if (!parent) {
+        const root = byId.get(row.lineage.rootThreadId);
+        if (
+          row.lineage.relationshipToParent === "subagent" &&
+          root?.projectId === row.projectId &&
+          !visited.has(root.id)
+        ) {
+          parentIds.add(root.id);
+        }
+        break;
+      }
+      if (parent.projectId !== row.projectId) break;
+      if (!parent.lineage.sideChat && !parent.lineage.workflowStep) {
+        parentIds.add(parent.id);
+        break;
+      }
+      parentId = parent.lineage.parentThreadId;
     }
   }
   return [...parentIds];

@@ -400,7 +400,6 @@ function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id
 }
 
 const NO_DRAGGED_ORDER: readonly string[] = [];
-const EMPTY_LINEAGE_ROWS: readonly SidebarLineageRow<EnvironmentThreadShell>[] = [];
 const NO_DRAGGED_ORDERS: {
   readonly settledOrder: readonly string[];
   readonly activeOrder: readonly string[] | undefined;
@@ -451,7 +450,6 @@ function useSidebarThreads(input: {
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly threads: readonly EnvironmentThreadShell[];
   readonly delegatedUnderParent: ReadonlySet<string>;
-  readonly routeThreadRef: ScopedThreadRef | null;
   readonly routeThreadKey: string | null;
   /** The open thread's nearest listed ancestor, or the thread itself. */
   readonly routeListedThreadKey: string | null;
@@ -545,30 +543,51 @@ function useSidebarThreads(input: {
   });
 
   const { settledThreads } = partition;
+  const sectionOf = new Map<string, SidebarSection>();
+  for (const [list, section] of [
+    [partition.pinnedThreads, "pinned"],
+    [partition.activeThreads, "active"],
+    [partition.workingThreads, "working"],
+    [partition.snoozedThreads, "snoozed"],
+    [settledThreads, "settled"],
+  ] as const) {
+    for (const thread of list) sectionOf.set(threadShellKey(thread), section);
+  }
+  // Shelf counts treat every shelf as open, so opening one never changes another's count.
+  const openForest = buildSidebarLineageForest({
+    candidates: lineageCandidates,
+    threads,
+    placement: { sectionOf, placed: new Set(sectionOf.keys()) },
+  });
+  const ownRows = (list: readonly EnvironmentThreadShell[]) =>
+    list.filter((thread) => !openForest.nested.has(threadShellKey(thread)));
+  const settledRoots = ownRows(settledThreads);
+  const settledRouteRootKey =
+    routeListedKey === null ? null : sidebarLineageTopKey(routeListedKey, openForest);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: olderSettledScopes([...serverConfigs.keys()], scopedProjectKeys),
     expanded: settledShelfExpanded,
     visibleCount: settledVisibleCount,
   });
-  const listedSettledThreads = settledThreads.filter(olderSettledShelf.isListed);
+  const listedSettledThreads = settledRoots.filter(olderSettledShelf.isListed);
   useOlderSettledShelfGrowth(olderSettledShelf, listedSettledThreads);
   const visibleSettledThreads = (() => {
     const visible = listedSettledThreads.slice(0, settledVisibleCount);
     if (
-      routeListedKey !== null &&
-      !visible.some((thread) => threadShellKey(thread) === routeListedKey)
+      settledRouteRootKey !== null &&
+      !visible.some((thread) => threadShellKey(thread) === settledRouteRootKey)
     ) {
-      const routeThread = settledThreads.find(
-        (thread) => threadShellKey(thread) === routeListedKey,
+      const routeRoot = settledRoots.find(
+        (thread) => threadShellKey(thread) === settledRouteRootKey,
       );
-      if (routeThread !== undefined) visible.push(routeThread);
+      if (routeRoot !== undefined) visible.push(routeRoot);
     }
-    return visible.length === settledThreads.length ? settledThreads : visible;
+    return visible;
   })();
   const placedSettledThreads = settledShelfExpanded
     ? visibleSettledThreads
-    : routeThreadOnly(visibleSettledThreads, routeListedKey);
+    : routeThreadOnly(settledThreads, routeListedKey);
   const placedSnoozedThreads = snoozedShelfExpanded
     ? partition.snoozedThreads
     : routeThreadOnly(partition.snoozedThreads, routeListedKey);
@@ -595,16 +614,6 @@ function useSidebarThreads(input: {
             };
           },
         );
-  const sectionOf = new Map<string, SidebarSection>();
-  for (const [list, section] of [
-    [partition.pinnedThreads, "pinned"],
-    [partition.activeThreads, "active"],
-    [partition.workingThreads, "working"],
-    [partition.snoozedThreads, "snoozed"],
-    [settledThreads, "settled"],
-  ] as const) {
-    for (const thread of list) sectionOf.set(threadShellKey(thread), section);
-  }
   // A child nests only under a placed parent; a fork, only one in its own section.
   const lineageForest = buildSidebarLineageForest({
     candidates: lineageCandidates,
@@ -628,22 +637,15 @@ function useSidebarThreads(input: {
     list.filter((thread) => !lineageForest.nested.has(threadShellKey(thread)));
   const pinnedThreads = topLevelOnly(partition.pinnedThreads);
   const activeThreads = topLevelOnly(partition.activeThreads);
-  // Shelf counts treat every shelf as open, so opening one never changes another's count.
-  const openForest = buildSidebarLineageForest({
-    candidates: lineageCandidates,
-    threads,
-    placement: { sectionOf, placed: new Set(sectionOf.keys()) },
-  });
-  const ownRows = (list: readonly EnvironmentThreadShell[]) =>
-    list.filter((thread) => !openForest.nested.has(threadShellKey(thread)));
   const workingThreads = ownRows(partition.workingThreads);
   const snoozedThreads = ownRows(partition.snoozedThreads);
   const visibleWorkingThreads = topLevelOnly(placedWorkingThreads);
   const visibleSnoozedThreads = topLevelOnly(placedSnoozedThreads);
   const renderedSettledThreads = topLevelOnly(placedSettledThreads);
-  const settledCount =
-    ownRows(settledThreads).length +
-    (scopedTags === null ? olderSettledShelf.unloadedCount(partition.visibleThreads) : 0);
+  // Unloaded counts are threads. Their number of independent branches is only known after paging.
+  const unloadedSettled =
+    scopedTags === null ? olderSettledShelf.unloadedCount(partition.visibleThreads) : 0;
+  const settledCount = settledRoots.length + unloadedSettled;
   const projectFolders =
     placedFolders?.map((folder) => ({ ...folder, threads: topLevelOnly(folder.threads) })) ?? null;
   const lineageRows = flattenSidebarLineage({
@@ -678,31 +680,25 @@ function useSidebarThreads(input: {
   const orderedThreads = lineageRows.map((row) => row.thread);
   const lineageRowByKey = new Map(lineageRows.map((row) => [row.key, row] as const));
   const nestedRowsByTopKey = new Map<string, SidebarLineageRow<EnvironmentThreadShell>[]>();
-  let nestedRows: SidebarLineageRow<EnvironmentThreadShell>[] = [];
+  let topKey: string | null = null;
   for (const row of lineageRows) {
-    if (row.depth > 0) nestedRows.push(row);
-    else nestedRowsByTopKey.set(row.key, (nestedRows = []));
+    if (row.depth === 0) topKey = row.key;
+    else if (topKey !== null) {
+      const group = nestedRowsByTopKey.get(topKey);
+      if (group) group.push(row);
+      else nestedRowsByTopKey.set(topKey, [row]);
+    }
   }
-  const routeThread =
-    routeThreadKey === null
-      ? undefined
-      : threads.find((thread) => threadShellKey(thread) === routeThreadKey);
-  useMountedThreadFamilies([
-    ...lineageRows.flatMap((row) =>
+  useMountedThreadFamilies(
+    lineageRows.flatMap((row) =>
       row.expanded && unloadedParentKeys.has(row.key)
         ? [{ environmentId: row.thread.environmentId, threadId: row.thread.lineage.rootThreadId }]
         : [],
     ),
-    // An open child the shell left out loads with its family, so its parent row can stand for it.
-    // Keyed by the route's own id: switching to the root once loaded would release the rows
-    // that made it present and loop.
-    ...(input.routeThreadRef !== null &&
-    (routeThread === undefined || routeThread.lineage.parentThreadId !== null)
-      ? [input.routeThreadRef]
-      : []),
-  ]);
+  );
   return {
     ...partition,
+    settledThreads: settledRoots,
     pinnedThreads,
     activeThreads,
     workingThreads,
@@ -728,7 +724,8 @@ function useSidebarThreads(input: {
     settledVisibleCount,
     settledCount,
     olderSettledShelf,
-    hiddenSettledCount: Math.max(0, settledCount - ownRows(visibleSettledThreads).length),
+    settledCountKnown: unloadedSettled === 0,
+    hiddenSettledCount: Math.max(0, settledCount - visibleSettledThreads.length),
     showMoreSettled: () =>
       setSettledTail((current) => ({
         scopeKey: current.scopeKey,
@@ -1507,6 +1504,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledCount,
     olderSettledShelf,
     hiddenSettledCount,
+    settledCountKnown,
     showMoreSettled,
     settledShelfExpanded,
     toggleSettledShelf,
@@ -1541,7 +1539,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     optimisticDrop,
     threads: listedThreads,
     delegatedUnderParent,
-    routeThreadRef,
     routeThreadKey,
     routeListedThreadKey,
     unloadedParentKeys: omittedChildParentKeys,
@@ -1811,16 +1808,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     coParkingKeys?: ReadonlySet<string>,
   ): (() => void) | null => {
     if (readRouteThreadKey(router) !== threadKey) return null;
-    const shell = threadByKeyRef.current.get(threadKey);
+    const shell =
+      threadByKeyRef.current.get(threadKey) ?? (routeThreadRef && readThreadShell(routeThreadRef));
     const orderedKeys = orderedThreadKeysRef.current;
     const settledKeys = settledThreadKeysRef.current;
     const snoozedKeys = snoozedThreadKeysRef.current;
-    const currentIndex = orderedKeys.indexOf(threadKey);
+    const anchor = orderedKeys.includes(threadKey) ? threadKey : routeRowThreadKey;
+    const currentIndex = anchor === null ? -1 : orderedKeys.indexOf(anchor);
     const nextCardKey =
       currentIndex === -1
         ? null
-        : ([...orderedKeys.slice(currentIndex + 1), ...orderedKeys.slice(0, currentIndex)].find(
-            (key) => !settledKeys.has(key) && !snoozedKeys.has(key) && !coParkingKeys?.has(key),
+        : ([...orderedKeys.slice(currentIndex + 1), ...orderedKeys.slice(0, currentIndex + 1)].find(
+            (key) =>
+              key !== threadKey &&
+              !settledKeys.has(key) &&
+              !snoozedKeys.has(key) &&
+              !coParkingKeys?.has(key),
           ) ?? null);
     const nextThread = nextCardKey ? threadByKeyRef.current.get(nextCardKey) : null;
     return nextThread
@@ -2272,6 +2275,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         });
   const sidebarSortingStrategy = createSidebarSortingStrategy({
     items: sidebarListItems,
+    expandedGroups: nestedRowsByTopKey,
     enabled: !isContextDrag,
     boundaryLabelHeight: SIDEBAR_DRAG_LABEL_HEIGHT,
     settledOrder: draggedSettledOrder,
@@ -2314,6 +2318,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       {
         items: sidebarListItems,
         activationY: dragActivationY ?? null,
+        hasExpandedBranches: nestedRowsByTopKey.size > 0,
       },
     );
   })();
@@ -3701,6 +3706,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       // The tree row of the project folder this row sits in.
                       folderRow: string | undefined,
                       nested?: SidebarLineageRow<EnvironmentThreadShell>,
+                      children?: ReactNode,
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
@@ -3812,19 +3818,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onUnpin={attemptUnpin}
                           onAcknowledgeWoke={acknowledgeWoke}
                           onFileDropThreads={handleThreadFileDrop}
-                        />
+                        >
+                          {children}
+                        </RowComponent>
                       );
                     };
                     const renderThreadRow = (
                       thread: EnvironmentThreadShell,
                       section: SidebarSection,
                       folderRow?: string,
-                    ) => [
-                      renderThreadTreeRow(thread, section, folderRow),
-                      ...(nestedRowsByTopKey.get(threadShellKey(thread)) ?? EMPTY_LINEAGE_ROWS).map(
-                        (row) => renderThreadTreeRow(row.thread, section, folderRow, row),
-                      ),
-                    ];
+                    ) =>
+                      renderThreadTreeRow(
+                        thread,
+                        section,
+                        folderRow,
+                        undefined,
+                        nestedRowsByTopKey
+                          .get(threadShellKey(thread))
+                          ?.map((row) => renderThreadTreeRow(row.thread, section, folderRow, row)),
+                      );
                     const from = isContextDrag ? null : (dragState?.activeSection ?? null);
                     const items: ReactNode[] = [
                       <SidebarDraftBlock
@@ -3952,7 +3964,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
                               )}
                               label={gt("Settled", { $context: "sidebar section" })}
-                              count={settledCount}
+                              count={settledCountKnown ? settledCount : null}
                               dragging={from !== null}
                               isDropTarget={dragTargetSection === "settled"}
                               toggle={{
@@ -4004,12 +4016,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           ? gt("Loading")
                           : olderSettledShelf.failed
                             ? gt("Could not load older threads. Retry")
-                            : gt(
-                                "{count, plural, one {Show {count} more} other {Show {count} more}}",
-                                {
-                                  count: Math.min(hiddenSettledCount, SETTLED_TAIL_PAGE_COUNT),
-                                },
-                              )}
+                            : !settledCountKnown
+                              ? gt("Show more")
+                              : gt(
+                                  "{count, plural, one {Show {count} more} other {Show {count} more}}",
+                                  {
+                                    count: Math.min(hiddenSettledCount, SETTLED_TAIL_PAGE_COUNT),
+                                  },
+                                )}
                       </button>
                     </li>
                   ) : null}

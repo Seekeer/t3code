@@ -577,6 +577,58 @@ describe("nested conversation branches", () => {
 });
 
 describe("sidebar settled pagination", () => {
+  it("pages a settled family as one root when ten newer forks would fill the page", async () => {
+    using _drafts = isolateComposerDrafts();
+    using stack = new DisposableStack();
+    const previousUi = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(previousUi, true));
+    const owner = project("branch-page");
+    const root = makeThreadFixture({
+      environmentId: owner.environmentId,
+      projectId: owner.id,
+      id: ThreadId.make("old-root"),
+      title: "Older parent",
+      settledOverride: "settled",
+      settledAt: "2026-01-01T00:00:00.000Z",
+    });
+    const children = Array.from({ length: 10 }, (_, i) => ({
+      ...root,
+      id: ThreadId.make("new-fork-" + i),
+      title: "Newer fork " + i,
+      settledAt: "2026-01-02T00:00:00.000Z",
+      lineage: {
+        parentThreadId: root.id,
+        rootThreadId: root.id,
+        relationshipToParent: "fork" as const,
+      },
+    }));
+    useUiStateStore.getState().setThreadLineageExpanded(owner.environmentId + ":" + root.id, false);
+    vi.mocked(useProjects).mockReturnValue([owner]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([root, ...children]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [owner.environmentId, { environment: { capabilities: {} } } as EnvironmentServerConfig],
+      ]),
+    );
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const shelf = screen.getByTestId("sidebar-settled-shelf-toggle").element() as HTMLElement;
+    if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
+    expect(shelf.textContent).toContain("1");
+    await expect.element(screen.getByText("Older parent").first()).toBeInTheDocument();
+    expect(screen.container.querySelectorAll("[data-thread-item]")).toHaveLength(1);
+    await act(() =>
+      (
+        screen.getByRole("button", { name: "Show child threads" }).element() as HTMLButtonElement
+      ).click(),
+    );
+    await expect.element(screen.getByText("Newer fork 9").first()).toBeInTheDocument();
+    expect(screen.container.querySelectorAll("[data-thread-item]")).toHaveLength(11);
+  });
+
   it("keeps the viewport in place when showing more settled threads", async () => {
     using _drafts = isolateComposerDrafts();
     using stack = new DisposableStack();

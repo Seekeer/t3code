@@ -100,6 +100,21 @@ describe("sidebar collision detection", () => {
     } satisfies Parameters<CollisionDetection>[0];
   }
 
+  it("uses the hovered sibling even when the dragged branch's center reaches the shelf", () => {
+    const original = collisionArgs();
+    const target = original.collisionRect;
+    const rect = { ...target, height: target.height + 166, bottom: target.bottom + 166 };
+    const args = {
+      ...original,
+      collisionRect: rect,
+      pointerCoordinates: { x: 130, y: target.top + 41 },
+    };
+    expect(closestCenter(args)[0]?.id).not.toBe("blocked");
+    expect(
+      createSidebarCollisionDetection(() => true, { hasExpandedBranches: true })(args)[0]?.id,
+    ).toBe("blocked");
+  });
+
   it.each([
     [false, sidebarMarkerId("settled-header")],
     [true, sidebarMarkerId("pinned-divider")],
@@ -431,6 +446,32 @@ describe("sidebar drag projection", () => {
       expect(result.get(sidebarMarkerId("settled-header"))?.y).toBe(settledOffset);
     },
   );
+
+  it("reserves the measured branch height when dragging an expanded parent past another root", () => {
+    const items = [
+      pinnedHeader,
+      divider,
+      thread("root", "active"),
+      thread("peer", "active"),
+      settledHeader,
+    ];
+    const args = layout(items, "root", "peer");
+    // Root plus two children in one sortable rectangle.
+    args.rects[2]!.height += 166;
+    args.rects[2]!.bottom += 166;
+    for (const rect of args.rects.slice(3)) {
+      rect.top += 166;
+      rect.bottom += 166;
+    }
+    const strategy = createSidebarSortingStrategy({
+      items,
+      expandedGroups: new Set(["root"]),
+      settledOrder: [],
+      settledExpanded: true,
+    });
+    expect(strategy({ ...args, index: 3 })?.y).toBe(-249);
+    expect(strategy({ ...args, index: 4 })?.y).toBe(0);
+  });
 
   it("uses the canonical settled rank and the destination's slim height", () => {
     const items = [

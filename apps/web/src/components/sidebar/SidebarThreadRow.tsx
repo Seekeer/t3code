@@ -501,6 +501,18 @@ type SortableThreadRowBag = Pick<
   "listeners" | "setNodeRef" | "transform" | "transition" | "isDragging"
 >;
 
+function sortableStyle(
+  transform: SortableThreadRowBag["transform"],
+  transition: SortableThreadRowBag["transition"],
+  isDragging: boolean,
+) {
+  return {
+    transform: CSS.Translate.toString(transform),
+    transition,
+    visibility: !isDragging && transform?.scaleY === 0 ? ("hidden" as const) : undefined,
+  };
+}
+
 export const draftSurfaceClassName = "bg-warning/4 hover:bg-warning/8";
 export const draftPenClassName = "size-3 shrink-0 text-warning-foreground";
 
@@ -513,13 +525,15 @@ type SortableThreadRowProps = Omit<SidebarThreadRowProps, "sortable"> & {
   sortableId: string;
   sortableDisabled: boolean;
   contextDrag: boolean;
+  children?: ReactNode;
 };
 
 // Takes the row's props rather than a render function: a closure from the
 // sidebar body is new on every sidebar render, which rebuilt the bag and
 // re-rendered every memoized row with it.
 export function SortableThreadRow(props: SortableThreadRowProps) {
-  const { sortableId, sortableDisabled, contextDrag, ...rowProps } = props;
+  const { sortableId, sortableDisabled, contextDrag, children, ...rowProps } = props;
+  const grouped = rowProps.lineageExpanded != null;
   const canOperateThread = useEnvironmentScope(
     rowProps.thread.environmentId,
     AuthOrchestrationOperateScope,
@@ -534,12 +548,18 @@ export function SortableThreadRow(props: SortableThreadRowProps) {
   });
   // dnd-kit memoizes each field but not the bag, so the memoized row would
   // rerender on every shell update without this.
+  const layoutTransform = contextDrag ? null : transform;
+  const layoutTransition = contextDrag && isDragging ? "transform 150ms ease-out" : transition;
+  const dragging = isDragging && !contextDrag;
+  const groupStyle = grouped
+    ? sortableStyle(layoutTransform, layoutTransition, dragging)
+    : undefined;
   const bag = {
     listeners,
     setNodeRef,
-    transform: contextDrag ? null : transform,
-    transition: contextDrag && isDragging ? "transform 150ms ease-out" : transition,
-    isDragging: isDragging && !contextDrag,
+    transform: layoutTransform,
+    transition: layoutTransition,
+    isDragging: dragging,
   };
   // The sidebar arranges rows from quiet shells, which hold still while a
   // thread streams; reading the live shell here re-renders only this row.
@@ -554,7 +574,29 @@ export function SortableThreadRow(props: SortableThreadRowProps) {
         ? asLaunchingThread(liveThread)
         : liveThread;
   // Keyed by variant so a card/slim switch remounts the row.
-  return <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={thread} sortable={bag} />;
+  const row = (
+    <SidebarThreadRow
+      key={rowProps.variant}
+      {...rowProps}
+      thread={thread}
+      sortable={bag}
+      grouped={grouped}
+    />
+  );
+  if (!grouped) return row;
+  // Measure and translate the whole branch, but only its parent row starts a drag.
+  return (
+    <li
+      ref={setNodeRef}
+      style={groupStyle}
+      className={cn("list-none", isDragging && "relative z-20")}
+    >
+      <ul role="presentation" className="flex flex-col gap-px">
+        {row}
+        {children}
+      </ul>
+    </li>
+  );
 }
 
 /** A row under a parent row: never dragged, so it skips dnd-kit and ignores the sortable props. */
@@ -563,6 +605,7 @@ export function NestedThreadRow(props: SortableThreadRowProps) {
     sortableId: _id,
     sortableDisabled: _disabled,
     contextDrag: _contextDrag,
+    children: _children,
     ...rowProps
   } = props;
   const thread =
@@ -651,6 +694,7 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: 
 }
 
 type SidebarThreadRowProps = {
+  grouped?: boolean;
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's environment and PR line under it.
@@ -1120,17 +1164,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const sortable = props.sortable;
   const sortableRootProps = sortable
     ? {
-        ref: sortable.setNodeRef,
-        style: {
-          transform: CSS.Translate.toString(sortable.transform),
-          transition: sortable.transition,
-          // A zero-height boundary also makes dnd-kit scale the source to
-          // zero. Only projected peers use scaleY as a visibility sentinel.
-          visibility:
-            !sortable.isDragging && sortable.transform?.scaleY === 0
-              ? ("hidden" as const)
-              : undefined,
-        },
+        ...(props.grouped
+          ? {}
+          : {
+              ref: sortable.setNodeRef,
+              style: sortableStyle(sortable.transform, sortable.transition, sortable.isDragging),
+            }),
         ...sortable.listeners,
       }
     : {};

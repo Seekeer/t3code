@@ -755,6 +755,16 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
       shell("old", "recent-0", null, 30, "fork"),
       shell("remote-parent", null, null, 40),
       shell("remote-child-parent", "parent", null),
+      shell("visible-grandparent", null, null),
+      {
+        ...shell("side-parent", "visible-grandparent", null, null, "fork"),
+        lineage: {
+          ...shell("side-parent", "visible-grandparent", null, null, "fork").lineage,
+          sideChat: true,
+        },
+      },
+      shell("idle-grandchild", "side-parent", null),
+
       {
         ...shell("workflow-step", "hidden-step-parent", null),
         lineage: {
@@ -827,19 +837,40 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
     const withoutChildren = yield* firstSnapshot({ omitIdleSubagents: true });
     assert.deepEqual(
       withoutChildren?.threads.map((thread) => thread.id),
-      ["parent", "live", ...recent, "old", "remote-parent", "remote-child-parent"],
+      [
+        "parent",
+        "live",
+        ...recent,
+        "old",
+        "remote-parent",
+        "remote-child-parent",
+        "visible-grandparent",
+        "side-parent",
+      ],
     );
     // A linked environment's clients nest its task under its parent, so that parent stays: an
     // older settled thread or an idle subagent.
-    assert.deepEqual(withoutChildren?.omittedChildParentIds, [ThreadId.make("parent")]);
+    assert.deepEqual(withoutChildren?.omittedChildParentIds, [
+      ThreadId.make("parent"),
+      ThreadId.make("visible-grandparent"),
+    ]);
     const withoutOld = yield* firstSnapshot({ omitIdleSubagents: true, omitOlderSettled: true });
     assert.deepEqual(
       withoutOld?.threads.map((thread) => thread.id),
-      ["parent", "live", ...recent, "remote-parent", "remote-child-parent"],
+      [
+        "parent",
+        "live",
+        ...recent,
+        "remote-parent",
+        "remote-child-parent",
+        "visible-grandparent",
+        "side-parent",
+      ],
     );
     assert.deepEqual(withoutOld?.omittedChildParentIds, [
       ThreadId.make("parent"),
       ThreadId.make("recent-0"),
+      ThreadId.make("visible-grandparent"),
     ]);
     assert.deepEqual(withoutOld?.olderSettled?.counts, [
       { projectId: ProjectId.make("project"), count: 2 },
