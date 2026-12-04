@@ -617,13 +617,6 @@ function ConfiguredCloudLinkRow({
     managedTunnel: !managedTunnelActive,
     publish: publishAgentActivity,
   });
-  const publishNeedsConfigure = needsRelayConfiguration({
-    managedTunnel: managedTunnelActive,
-    publish: !publishAgentActivity,
-  });
-  // `isSignedIn` is undefined until Clerk loads. Signed out, one row shows a
-  // sign-in button instead of its switch; the onboarding dialog that opens after
-  // a fresh sign-in offers both linking and publishing.
   const signedOut = isSignedIn === false;
   const signInButton = (
     <Button size="sm" variant="outline" onClick={openAuthPrompt}>
@@ -678,22 +671,6 @@ function ConfiguredCloudLinkRow({
       });
     }
     setIsUpdating(false);
-  };
-
-  const updatePublishAgentActivity = async (enabled: boolean) => {
-    if (!readEnvironmentScope(environmentId, AuthRelayWriteScope)) return;
-    setIsUpdatingPreference(true);
-    const ok = await reconcileCloudState({ managedTunnel: managedTunnelActive, publish: enabled });
-    if (ok) {
-      toastManager.add({
-        type: "success",
-        title: enabled ? gt("Agent activity enabled") : gt("Agent activity disabled"),
-        description: enabled
-          ? gt("This environment publishes agent activity to your mobile clients.")
-          : gt("This environment will stop publishing agent activity."),
-      });
-    }
-    setIsUpdatingPreference(false);
   };
 
   const updateHoldWebhooks = async (enabled: boolean) => {
@@ -779,30 +756,6 @@ function ConfiguredCloudLinkRow({
         <SettingsRow
           title={setting("t3-connect").title}
           description={gt("Run `t3 connect link` on the host, then restart T3 Code there.")}
-        />
-      )}
-      {signedOut && showSwitch ? null : (
-        <SettingsRow
-          title={setting("publish-agent-activity").title}
-          description={
-            signedOut
-              ? gt("Sign in to send activity to mobile notifications and Live Activities.")
-              : gt("Send activity to mobile notifications and Live Activities without T3 Connect.")
-          }
-          managed={connectDenial}
-          control={
-            signedOut ? (
-              signInButton
-            ) : (
-              <CloudLinkSwitch
-                ariaLabel={gt("Publish agent activity to mobile clients")}
-                checked={publishAgentActivity}
-                disabled={switchDisabled || publishNeedsConfigure}
-                disabledReason={disabledReason ?? (publishNeedsConfigure ? configureReason : null)}
-                onCheckedChange={(enabled) => void updatePublishAgentActivity(enabled)}
-              />
-            )
-          }
         />
       )}
       {managedTunnelActive && !signedOut ? (

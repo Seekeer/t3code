@@ -1,5 +1,7 @@
 # Mobile notifications
 
+This build does not publish agent activity to T3 Connect. Background alerts and Live Activity updates from a host running this build are unavailable. See [Privacy and diagnostics](./telemetry.md).
+
 Get push alerts, Live Activities, and home-screen widgets on iOS and Android when agents finish, fail, or need your approval or input.
 
 ## Prerequisites
