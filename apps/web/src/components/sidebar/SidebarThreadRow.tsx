@@ -614,7 +614,12 @@ export function SortableThreadRow(props: SortableThreadRowProps) {
   // dnd-kit memoizes each field but not the bag, so the memoized row would
   // rerender on every shell update without this.
   const layoutTransform = contextDrag ? null : transform;
-  const layoutTransition = contextDrag && isDragging ? "transform 150ms ease-out" : transition;
+  const layoutTransition =
+    contextDrag && isDragging
+      ? "transform 150ms ease-out"
+      : layoutTransform === null && transition === "transform 0ms linear"
+        ? undefined
+        : transition;
   const dragging = isDragging && !contextDrag;
   const groupStyle = grouped
     ? sortableStyle(layoutTransform, layoutTransition, dragging)
