@@ -1,8 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { visibilityParentKey } from "@t3tools/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { T } from "gt-react";
@@ -21,33 +20,15 @@ import {
   useQuietThreadShell,
 } from "../state/entities";
 import { environmentUnreachableAtom } from "../state/presentation";
-import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useOpenThreadFamily } from "../state/lineageFamilies";
 import { useEnvironmentShellStatus } from "../state/shell";
-import { environmentThreadShells, threadFamilies, useEnvironmentThread } from "../state/threads";
+import { environmentThreadShells, useEnvironmentThread } from "../state/threads";
 import {
   buildThreadRouteParams,
   isThreadRouteSnapshotAuthoritative,
   resolveThreadRouteRenderState,
   type ThreadRouteTarget,
 } from "../threadRoutes";
-
-/**
- * Keeps the family of an open thread the shell leaves out (an older settled thread) in the shell
- * rows until the route leaves it, so every reader of its shell row finds it.
- */
-export function useOpenThreadFamily(threadRef: ScopedThreadRef | null, missing: boolean) {
-  const key = threadRef === null ? null : scopedThreadKey(threadRef);
-  // Sticks to the route thread, so the row the family brings in does not release it.
-  const [mountedKey, setMountedKey] = useState<string | null>(null);
-  const nextKey = missing || mountedKey === key ? key : null;
-  if (nextKey !== mountedKey) setMountedKey(nextKey);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the open thread's family in the thread family registry until the route leaves it
-  useEffect(() => {
-    const ref = mountedKey === null ? null : parseScopedThreadKey(mountedKey);
-    if (ref === null) return;
-    return threadFamilies.mount(appAtomRegistry, ref.environmentId, ref.threadId);
-  }, [mountedKey]);
-}
 
 /**
  * Unkeyed so navigating between server threads reuses one ChatView. Rendered by the `_chat`
@@ -115,7 +96,11 @@ export function ThreadRouteView({
     unlistedThreadRef?.environmentId ?? null,
     unlistedThreadRef?.threadId ?? null,
   );
-  useOpenThreadFamily(serverThreadRef, bootstrapComplete && unlistedThreadRef !== null);
+  useOpenThreadFamily(
+    serverThreadRef,
+    bootstrapComplete && draftThread === null,
+    serverThreadShell?.lineage.rootThreadId ?? null,
+  );
   const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
   const unlistedThread = Option.getOrNull(Option.map(unlistedThreadDetail.data, (p) => p.thread));
   const unlistedParentKey =

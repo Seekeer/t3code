@@ -1,6 +1,6 @@
 // @effect-diagnostics globalTimers:off - Shelf placement timers run in web and native clients, outside an Effect runtime.
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
-import { toSortableTimestamp } from "./threadSort.ts";
+import { sortActiveThreadsByOrderKey, toSortableTimestamp } from "./threadSort.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 
 type WorkingThreadInput = Pick<
@@ -54,23 +54,22 @@ type InboxThreadInput = Pick<
   "id" | "environmentId" | "createdAt" | "unsettledAt" | "latestRun"
 >;
 
-export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
-  threads: readonly T[],
-  observedReturnAt?: (thread: T) => number | undefined,
-): T[] {
-  const timestamps = new Map(
-    threads.map((thread) => [
-      thread,
-      Math.max(
-        toSortableTimestamp(thread.createdAt) ?? 0,
-        toSortableTimestamp(thread.unsettledAt ?? undefined) ?? 0,
-        toSortableTimestamp(thread.latestRun?.requestedAt ?? undefined) ?? 0,
-        toSortableTimestamp(thread.latestRun?.completedAt ?? undefined) ?? 0,
-        observedReturnAt?.(thread) ?? 0,
-      ),
-    ]),
+export function sortInboxThreadsByReturn<
+  T extends InboxThreadInput & { readonly activeOrderKey?: string | null | undefined },
+>(threads: readonly T[], observedReturnAt?: (thread: T) => number | undefined): T[] {
+  return sortActiveThreadsByOrderKey(threads, (thread) =>
+    inboxThreadReturnTime(thread, observedReturnAt?.(thread)),
   );
-  return sortNewestFirst(threads, timestamps);
+}
+
+export function inboxThreadReturnTime(thread: InboxThreadInput, observedReturnAt = 0): number {
+  return Math.max(
+    toSortableTimestamp(thread.createdAt) ?? 0,
+    toSortableTimestamp(thread.unsettledAt ?? undefined) ?? 0,
+    toSortableTimestamp(thread.latestRun?.requestedAt ?? undefined) ?? 0,
+    toSortableTimestamp(thread.latestRun?.completedAt ?? undefined) ?? 0,
+    observedReturnAt,
+  );
 }
 
 type WorkingSortInput = Pick<
@@ -149,7 +148,12 @@ export function createInboxReturnTracker() {
   const keyOf = (thread: ThreadKeyInput) => `${thread.environmentId}:${thread.id}`;
   const states = new Map<
     string,
-    { working: boolean; deadline: number | null; placement: string | null }
+    {
+      working: boolean;
+      deadline: number | null;
+      placement: string | null;
+      endedAt: number | null;
+    }
   >();
   const returns = new Map<string, number>();
   const listeners = new Set<() => void>();
@@ -242,14 +246,16 @@ export function createInboxReturnTracker() {
           effectiveSnoozed(thread, { now: observedAt });
         // Only shelf placement is held: execution state and attention requests stay authoritative.
         const endedAt = toSortableTimestamp(thread.latestRun?.completedAt ?? undefined);
-        const endedLongAgo = endedAt !== null && endedAt <= at - STALE_EXIT_MS;
+        // A run end already seen while the thread kept working (background subagents) is not stale.
+        const endedLongAgo =
+          endedAt !== null && endedAt <= at - STALE_EXIT_MS && previous?.endedAt !== endedAt;
         const deadline =
           !actual && previous?.working && !actionable && !moved && !excluded && !endedLongAgo
             ? (previous.deadline ?? at + WORKING_EXIT_GRACE_MS)
             : null;
         const working = actual || (deadline !== null && deadline > at);
         if (previous?.working && !working) returns.set(key, at);
-        states.set(key, { working, deadline: working ? deadline : null, placement });
+        states.set(key, { working, deadline: working ? deadline : null, placement, endedAt });
       }
       for (const key of states.keys()) {
         if (!present.has(key)) {

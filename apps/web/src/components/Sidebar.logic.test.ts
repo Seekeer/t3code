@@ -9,6 +9,7 @@ import { AsyncResult } from "effect/reactivity";
 import {
   ADD_PROJECT_SCOPE_ITEM_VALUE,
   filterSidebarProjectScopeItems,
+  filterSidebarV2VisibleThreads,
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
   deleteSelectedThreadEntries,
@@ -31,7 +32,7 @@ import {
   sortPinnedThreadsForSidebar,
   sortScopedProjectsForSidebar,
   sortSidebarV2ProjectGroups,
-  filterSidebarV2VisibleThreads,
+  filterSidebarRowCandidates,
   shouldNavigateAfterThreadPark,
   type SidebarListItem,
   type SidebarListMarker,
@@ -483,6 +484,49 @@ describe("resolveThreadStatusPill", () => {
     },
   };
 
+  it.each([
+    ["connecting", "connecting", "Connecting"],
+    ["reconnecting", "reconnecting", "Reconnecting"],
+    ["offline", "offline", "Offline"],
+    ["error", "offline", "Offline"],
+    ["unsupported", "offline", "Offline"],
+    ["available", "offline", "Offline"],
+    ["connected", "working", "Working"],
+    [undefined, "working", "Working"],
+  ] as const)(
+    "presents cached running work with connection phase %s",
+    (connectionPhase, status, label) => {
+      const thread = { ...baseThread, connectionPhase };
+      expect(resolveSidebarThreadStatus(thread)).toBe(status);
+      expect(resolveThreadStatusPill({ thread })).toMatchObject({
+        label,
+        pulse: status === "working",
+      });
+      expect(thread.runtime.status).toBe("running");
+    },
+  );
+
+  it("keeps cached requests and terminal outcomes when the connection is lost", () => {
+    const thread = { ...baseThread, connectionPhase: "reconnecting" as const };
+    expect(
+      resolveThreadStatusPill({ thread: { ...thread, hasPendingApprovals: true } })?.label,
+    ).toBe("Pending Approval");
+    expect(
+      resolveThreadStatusPill({ thread: { ...thread, hasPendingUserInput: true } })?.label,
+    ).toBe("Awaiting Input");
+    for (const status of ["failed", "completed", "cancelled", "interrupted", "idle"] as const) {
+      const online = {
+        ...baseThread,
+        runtime: { ...baseThread.runtime, status, activeRunId: null },
+      };
+      const disconnected = { ...online, connectionPhase: "reconnecting" as const };
+      expect(resolveSidebarThreadStatus(disconnected)).toBe(resolveSidebarThreadStatus(online));
+      expect(resolveThreadStatusPill({ thread: disconnected })).toEqual(
+        resolveThreadStatusPill({ thread: online }),
+      );
+    }
+  });
+
   it("shows an active thread wait without a pulse and resumes Working when it ends", () => {
     const blocked = { ...baseThread, blockedOnThreadWait: true };
     expect(resolveSidebarThreadStatus(blocked)).toBe("waiting");
@@ -887,6 +931,41 @@ describe("filterSidebarV2VisibleThreads", () => {
   });
 });
 
+describe("filterSidebarRowCandidates", () => {
+  it("keeps eligible children while respecting tags, projects and hidden thread kinds", () => {
+    const root = makeThreadFixture();
+    const child = {
+      ...root,
+      id: ThreadId.make("child"),
+      lineage: {
+        ...root.lineage,
+        parentThreadId: root.id,
+        relationshipToParent: "subagent" as const,
+      },
+      source: { ...root.source, tags: ["ui"] },
+    };
+    const candidates = [
+      child,
+      { ...child, id: ThreadId.make("side"), lineage: { ...child.lineage, sideChat: true } },
+      { ...child, id: ThreadId.make("step"), lineage: { ...child.lineage, workflowStep: true } },
+      { ...child, id: ThreadId.make("untagged"), source: { ...child.source, tags: [] } },
+    ];
+    expect(
+      filterSidebarRowCandidates(candidates, null, new Set(), new Set(["ui"])).map((t) => t.id),
+    ).toEqual(["child"]);
+    expect(filterSidebarRowCandidates(candidates, new Set(["other:project"]), new Set())).toEqual(
+      [],
+    );
+    expect(
+      filterSidebarRowCandidates(
+        [child],
+        null,
+        new Set([threadKey({ environmentId: child.environmentId, threadId: child.id })]),
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("sortSidebarV2ProjectGroups", () => {
   it("does not let a hidden subagent thread reorder projects", () => {
     const olderProjectId = ProjectId.make("project-older");
@@ -1257,7 +1336,6 @@ describe("Working shelf (beta)", () => {
               ["a1", "f"],
               ["a2", "t"],
             ]),
-            activeTimeOrdered: true,
           }),
         ).toEqual({ kind: "none" });
       },
@@ -1561,40 +1639,23 @@ describe("Working shelf (beta)", () => {
       });
     });
 
-    it("only changes lifecycle when the inbox is time-ordered", () => {
-      const base = {
-        pinnedOrder: ["p1"],
-        pinnedKeysById: new Map([["p1", "m"]]),
-        activeOrder: ["a1", "a2"],
-        activeKeysById: new Map([
-          ["a1", "f"],
-          ["a2", "t"],
-        ]),
-        activeTimeOrdered: true,
-      };
-      expect(
-        planSidebarThreadDrop({
-          ...base,
-          activeKey: "a1",
-          activeSection: "active",
-          target: { section: "active", pinnedOrder: ["p1"], activeOrder: ["a2", "a1"] },
-        }),
-      ).toEqual({ kind: "none" });
-      expect(
-        planSidebarThreadDrop({
-          ...base,
-          activeKey: "p1",
-          activeSection: "pinned",
-          target: { section: "active", pinnedOrder: [], activeOrder: ["a1", "p1", "a2"] },
-        }),
-      ).toEqual({
-        kind: "move-active",
-        order: null,
-        assignments: [],
-        unpin: true,
-        unsettle: false,
-        unsnooze: false,
-      });
+    it("uses the chosen edge even when moving in the opposite direction", () => {
+      expect(resolveSidebarDropTarget(items, "a1", "a2", "before")?.activeOrder).toEqual([
+        "a1",
+        "a2",
+      ]);
+      expect(resolveSidebarDropTarget(items, "a1", "a2", "after")?.activeOrder).toEqual([
+        "a2",
+        "a1",
+      ]);
+      expect(resolveSidebarDropTarget(items, "a2", "a1", "after")?.activeOrder).toEqual([
+        "a1",
+        "a2",
+      ]);
+      expect(resolveSidebarDropTarget(items, "a2", "a1", "before")?.activeOrder).toEqual([
+        "a2",
+        "a1",
+      ]);
     });
   });
 });
@@ -1908,5 +1969,57 @@ describe("filterSidebarProjectScopeItems", () => {
 
     expect(filter("")).toEqual([ADD_PROJECT_SCOPE_ITEM_VALUE, "all", "p1"]);
     expect(filter("project")).toEqual(["p1"]);
+  });
+});
+
+describe("filterSidebarV2VisibleThreads", () => {
+  it("lists a moved thread once, where it continues", () => {
+    const here = EnvironmentId.make("environment-here");
+    const there = EnvironmentId.make("environment-there");
+    const thread = (environmentId: EnvironmentId, id: string) => ({
+      environmentId,
+      id: ThreadId.make(id),
+      projectId: "project",
+      archivedAt: null,
+      lineage: {
+        rootThreadId: ThreadId.make(id),
+        parentThreadId: null,
+        relationshipToParent: null,
+      },
+    });
+    const visible = filterSidebarV2VisibleThreads(
+      [
+        {
+          ...thread(here, "thread-left-behind"),
+          handoff: {
+            state: "departed" as const,
+            environmentId: there,
+            handoffId: "handoff-1",
+            label: "There",
+            threadId: ThreadId.make("thread-continues"),
+          },
+        },
+        thread(there, "thread-continues"),
+      ],
+      null,
+      new Set(),
+    );
+    expect(visible.map((entry) => entry.id)).toEqual(["thread-continues"]);
+
+    // An archived continuation is not listed, so the copy left behind still is.
+    const left = {
+      ...thread(here, "thread-left"),
+      handoff: {
+        state: "departed" as const,
+        environmentId: there,
+        handoffId: "handoff-2",
+        label: "There",
+        threadId: ThreadId.make("thread-archived-there"),
+      },
+    };
+    const archived = { ...thread(there, "thread-archived-there"), archivedAt: "2026-01-01" };
+    expect(
+      filterSidebarV2VisibleThreads([left, archived], null, new Set()).map((entry) => entry.id),
+    ).toEqual(["thread-left"]);
   });
 });

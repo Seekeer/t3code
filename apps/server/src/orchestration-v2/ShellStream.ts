@@ -13,6 +13,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   isListedThreadLineage,
+  sidebarParentThreadId,
   isLiveSubagentShell,
   isOlderSettledThreadShell,
   OrchestrationProjectShell as ProjectShellSchema,
@@ -191,6 +192,7 @@ interface ShellTrimFacts {
   readonly subagentThreadIds: Set<string>;
   /** Only the store's index knows these; shells alone leave it empty. */
   readonly remoteTaskParentIds: ReadonlySet<string>;
+  readonly explicitSidebarBranchIds: ReadonlySet<ThreadId>;
   /** Undefined when no thread is settled, so none is older. */
   readonly olderSettledBeforeMs: number | undefined;
   readonly olderSettledCounts: ReadonlyArray<OrchestrationV2OlderSettledCount>;
@@ -231,9 +233,27 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
     subagentParentIds,
     subagentThreadIds,
     remoteTaskParentIds,
+    explicitSidebarBranchIds: explicitSidebarBranchIds(rows),
     olderSettledBeforeMs,
     olderSettledCounts: Array.from(counts, ([projectId, count]) => ({ projectId, count })),
   };
+}
+
+// A moved child may belong to a different provider family than its sidebar parent.
+function explicitSidebarBranchIds(rows: ReadonlyArray<ShellTrimRow>): ReadonlySet<ThreadId> {
+  const kept = new Set<ThreadId>();
+  let byId: ReadonlyMap<ThreadId, ShellTrimRow> | undefined;
+  for (const row of rows) {
+    if (row.lineage.sidebarPlacement?.parentThreadId == null) continue;
+    byId ??= new Map(rows.map((entry) => [entry.id, entry]));
+    let current: ShellTrimRow | undefined = row;
+    while (current?.projectId === row.projectId && !kept.has(current.id)) {
+      kept.add(current.id);
+      const parentId = sidebarParentThreadId(current.lineage);
+      current = parentId === null ? undefined : byId.get(parentId);
+    }
+  }
+  return kept;
 }
 
 function hiddenChildAncestorIds(
@@ -250,11 +270,16 @@ function hiddenChildAncestorIds(
 
 function omitIdleSubagentShellsWith(
   threads: ReadonlyArray<OrchestrationV2ThreadShell>,
-  facts: Pick<ShellTrimFacts, "subagentParentIds" | "remoteTaskParentIds">,
+  facts: Pick<
+    ShellTrimFacts,
+    "subagentParentIds" | "remoteTaskParentIds" | "explicitSidebarBranchIds"
+  >,
 ): ReadonlyArray<OrchestrationV2ThreadShell> {
   return threads.filter(
     (thread) =>
       thread.lineage.relationshipToParent !== "subagent" ||
+      thread.lineage.sidebarPlacement !== undefined ||
+      facts.explicitSidebarBranchIds.has(thread.id) ||
       isLiveSubagentShell(thread) ||
       facts.subagentParentIds.has(thread.id) ||
       facts.remoteTaskParentIds.has(thread.id),
@@ -269,7 +294,10 @@ function omitOlderSettledShellsWith(
   },
   facts: Pick<
     ShellTrimFacts,
-    "olderSettledBeforeMs" | "olderSettledCounts" | "remoteTaskParentIds"
+    | "olderSettledBeforeMs"
+    | "olderSettledCounts"
+    | "remoteTaskParentIds"
+    | "explicitSidebarBranchIds"
   >,
 ): {
   readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
@@ -281,6 +309,7 @@ function omitOlderSettledShellsWith(
   const threads = input.threads.filter(
     (thread) =>
       !isOlderSettledThreadShell(thread, beforeMs) ||
+      facts.explicitSidebarBranchIds.has(thread.id) ||
       thread.pinnedAt != null ||
       (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs) ||
       isLiveSubagentShell(thread) ||
@@ -351,18 +380,64 @@ interface ShellSubscriberOptions {
 
 function trimShellSnapshot(
   base: OrchestrationV2ShellSnapshot,
+  rows: ReadonlyArray<ShellTrimRow>,
   facts: ShellTrimFacts,
   options: ShellSubscriberOptions & { readonly now: DateTime.Utc },
 ): OrchestrationV2ShellSnapshot {
+  if (!options.omitIdleSubagents && !options.omitOlderSettled) return base;
   const threads = options.omitIdleSubagents
     ? omitIdleSubagentShellsWith(base.threads, facts)
     : base.threads;
-  if (!options.omitOlderSettled) return { ...base, threads };
-  const older = omitOlderSettledShellsWith(
-    { threads, snapshotSequence: base.snapshotSequence, now: options.now },
-    facts,
-  );
-  return { ...base, threads: older.threads, olderSettled: older.olderSettled };
+  const older = options.omitOlderSettled
+    ? omitOlderSettledShellsWith(
+        { threads, snapshotSequence: base.snapshotSequence, now: options.now },
+        facts,
+      )
+    : null;
+  const kept = older?.threads ?? threads;
+  return {
+    ...base,
+    threads: kept,
+    ...(older === null ? {} : { olderSettled: older.olderSettled }),
+    omittedChildParentIds: omittedChildParents(rows, kept),
+  };
+}
+
+/** Parents with a subagent or fork child among `rows` that `kept` leaves out. */
+function omittedChildParents(
+  rows: ReadonlyArray<ShellTrimRow>,
+  kept: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id">>,
+): ReadonlyArray<ThreadId> {
+  const keptIds = new Set(kept.map((thread) => thread.id));
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const parentIds = new Set<ThreadId>();
+  for (const row of rows) {
+    if (keptIds.has(row.id) || row.lineage.sideChat || row.lineage.workflowStep) continue;
+    let parentId = sidebarParentThreadId(row.lineage);
+    const visited = new Set([row.id]);
+    while (parentId !== null && !visited.has(parentId)) {
+      visited.add(parentId);
+      const parent = byId.get(parentId);
+      if (!parent) {
+        const root = byId.get(row.lineage.rootThreadId);
+        if (
+          row.lineage.relationshipToParent === "subagent" &&
+          root?.projectId === row.projectId &&
+          !visited.has(root.id)
+        ) {
+          parentIds.add(root.id);
+        }
+        break;
+      }
+      if (parent.projectId !== row.projectId) break;
+      if (!parent.lineage.sideChat && !parent.lineage.workflowStep) {
+        parentIds.add(parent.id);
+        break;
+      }
+      parentId = sidebarParentThreadId(parent.lineage);
+    }
+  }
+  return [...parentIds];
 }
 
 /**
@@ -378,6 +453,8 @@ function shellSubscriberThreadIds(
     (entry) =>
       entry.lineage.relationshipToParent === "subagent" &&
       (!options.omitIdleSubagents ||
+        entry.lineage.sidebarPlacement !== undefined ||
+        facts.explicitSidebarBranchIds.has(entry.id) ||
         entry.mayBeLive ||
         entry.hasRemoteTasks ||
         facts.subagentParentIds.has(entry.id)),
@@ -396,6 +473,7 @@ function shellSubscriberThreadIds(
       : !options.omitOlderSettled ||
           beforeMs === undefined ||
           !isOlderSettledThreadShell(entry, beforeMs) ||
+          facts.explicitSidebarBranchIds.has(entry.id) ||
           entry.pinnedAt != null ||
           entry.snoozedUntil != null ||
           entry.mayBeLive ||
@@ -442,9 +520,13 @@ export const loadSubscriberShellSnapshot = Effect.fn("ShellStream.loadSubscriber
       threads: yield* read.decodeThreads,
       snapshotSequence: read.snapshotSequence,
     });
-    const facts = shellTrimFacts(read.index ?? base.threads);
+    const rows = read.index ?? base.threads;
+    const facts = shellTrimFacts(rows);
     return {
-      snapshot: trimShellSnapshot(base, facts, { ...input.options, now: yield* DateTime.now }),
+      snapshot: trimShellSnapshot(base, rows, facts, {
+        ...input.options,
+        now: yield* DateTime.now,
+      }),
       subagentThreadIds: facts.subagentThreadIds,
     };
   },
@@ -529,7 +611,25 @@ export type ShellApplicationEvent =
   | {
       readonly sequence: number;
       readonly event: Pick<OrchestrationV2StoredEvent["event"], "threadId">;
+      readonly acknowledgesCommand?: true;
     };
+
+/** Optimistic client updates wait for these receipts, even when the command changed nothing. */
+const ACKNOWLEDGED_THREAD_EVENTS: ReadonlySet<string> = new Set<
+  OrchestrationV2StoredEvent["event"]["type"]
+>([
+  "thread.settled",
+  "thread.unsettled",
+  "thread.snoozed",
+  "thread.unsnoozed",
+  "thread.auto-settle-set",
+  "thread.pinned",
+  "thread.unpinned",
+  "thread.pin-reordered",
+  "thread.active-reordered",
+  "thread.model-selection-updated",
+  "thread.provider-switched",
+]);
 
 /** Focused subagents receive these updates through their thread subscription. */
 export function shouldPublishShellApplicationEvent(
@@ -569,7 +669,11 @@ export function toShellApplicationEvent(stored: ApplicationStoredEvent): ShellAp
         type: stored.type,
         sequence: stored.sequence,
       }
-    : { sequence: stored.sequence, event: { threadId: stored.event.threadId } };
+    : {
+        sequence: stored.sequence,
+        event: { threadId: stored.event.threadId },
+        ...(ACKNOWLEDGED_THREAD_EVENTS.has(stored.event.type) && { acknowledgesCommand: true }),
+      };
 }
 
 export function coalesceShellApplicationEvents<A extends ShellApplicationEvent>(
@@ -581,7 +685,13 @@ export function coalesceShellApplicationEvents<A extends ShellApplicationEvent>(
       "aggregateKind" in stored
         ? `project:${stored.aggregateId}`
         : `thread:${stored.event.threadId}`;
-    latestByAggregate.set(key, stored);
+    const previous = latestByAggregate.get(key);
+    latestByAggregate.set(
+      key,
+      previous && "acknowledgesCommand" in previous
+        ? { ...stored, acknowledgesCommand: true }
+        : stored,
+    );
   }
   return Array.from(latestByAggregate.values()).sort(
     (left, right) => left.sequence - right.sequence,
@@ -772,6 +882,7 @@ export function skipUnchangedThreadShells<A extends OrchestrationV2ShellStreamIt
           const previous = lastSent.get(item.thread.id);
           if (
             previous !== undefined &&
+            !("acknowledgesCommand" in item) &&
             now - previous.sentAt < UNCHANGED_THREAD_SHELL_RESEND_MS &&
             sameThreadShell(
               { ...item.thread, updatedAt: previous.thread.updatedAt },
@@ -794,7 +905,7 @@ export function shellStreamItemFromThreadShell(input: {
 }): Extract<
   OrchestrationV2ShellStreamItem,
   { readonly kind: "thread.updated" | "thread.removed" }
-> {
+> & { readonly acknowledgesCommand?: true } {
   if (input.shell !== null) {
     if (input.shell.archivedAt !== null) {
       return {
@@ -809,6 +920,7 @@ export function shellStreamItemFromThreadShell(input: {
       sequence: input.stored.sequence,
       location: "active",
       thread: input.shell,
+      ...("acknowledgesCommand" in input.stored && { acknowledgesCommand: true }),
     };
   }
 
