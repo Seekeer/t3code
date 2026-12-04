@@ -17,8 +17,8 @@ vi.mock(import("../../state/entities"), async (original) => ({
   waitForThreadShell: mocks.waitForThreadShell,
 }));
 
-vi.mock("../../state/use-atom-command", () => ({
-  useAtomCommand: () => async () => ({ _tag: "Success" }),
+vi.mock("../../state/use-orchestration-command", () => ({
+  useOrchestrationCommand: () => async () => ({ _tag: "Success" }),
 }));
 
 const environmentId = EnvironmentId.make("fork-environment");

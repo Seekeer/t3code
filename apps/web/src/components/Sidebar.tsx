@@ -4076,7 +4076,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           variant={rowVariant}
                           layout={rowLayout}
                           lineageDepth={lineage?.depth}
-                          lineageGuides={lineage?.guides}
+                          lineageGuides={lineage?.depth ? lineage.guides : undefined}
                           lineageExpanded={lineage?.expandable ? lineage.expanded : null}
                           onToggleLineage={setThreadLineageExpanded}
                           navigationParent={
