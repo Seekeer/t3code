@@ -153,7 +153,7 @@ function ProjectFolderPickerBody(props: {
     browseTo,
   });
 
-  const ariaLabel = gt("Change folder for {projectName}", { projectName: props.projectName });
+  const ariaLabel = gt`Change folder for ${{ projectName: props.projectName }}`;
 
   return (
     <CommandDialogPopup
@@ -164,8 +164,8 @@ function ProjectFolderPickerBody(props: {
       <CommandPaletteContent
         aria-label={ariaLabel}
         autoHighlight={false}
-        escapeLabel={gt("Close")}
-        footerActionLabel={selection.ok ? gt("Use folder") : undefined}
+        escapeLabel={gt`Close`}
+        footerActionLabel={selection.ok ? gt`Use folder` : undefined}
         inputAccessory={
           <Tooltip>
             <TooltipTrigger
@@ -175,7 +175,7 @@ function ProjectFolderPickerBody(props: {
                   size="xs"
                   tabIndex={-1}
                   className="absolute inset-e-2.5 top-1/2 -translate-y-1/2"
-                  aria-label={gt("Use folder (Enter)")}
+                  aria-label={gt`Use folder (Enter)`}
                   disabled={!canSubmitSelection}
                   onMouseDown={(event) => {
                     event.preventDefault();
@@ -184,13 +184,13 @@ function ProjectFolderPickerBody(props: {
                 />
               }
             >
-              <span>{selection.ok ? gt("Use folder") : gt("Invalid path")}</span>
+              <span>{selection.ok ? gt`Use folder` : gt`Invalid path`}</span>
               <KbdGroup className="pointer-events-none -me-0.5">
                 <Kbd>Enter</Kbd>
               </KbdGroup>
             </TooltipTrigger>
             <TooltipPopup side="top">
-              {selection.ok ? gt("Use folder (Enter)") : selection.error}
+              {selection.ok ? gt`Use folder (Enter)` : selection.error}
             </TooltipPopup>
           </Tooltip>
         }

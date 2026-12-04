@@ -78,7 +78,7 @@ export function ThreadNoteButton({
                 <Button
                   variant="ghost-muted"
                   size="icon-xs"
-                  aria-label={hasNote ? gt("Thread note (has note)") : gt("Thread note")}
+                  aria-label={hasNote ? gt`Thread note (has note)` : gt`Thread note`}
                   data-has-note={hasNote || undefined}
                   className="relative shrink-0"
                 />
@@ -123,8 +123,8 @@ export function ThreadNoteButton({
             <Textarea
               size="sm"
               rows={5}
-              aria-label={gt("Thread note")}
-              placeholder={gt("Add a note for this thread…")}
+              aria-label={gt`Thread note`}
+              placeholder={gt`Add a note for this thread…`}
               ref={textareaRef}
               maxLength={THREAD_NOTE_MAX_LENGTH}
               readOnly={!canEdit}
@@ -136,9 +136,7 @@ export function ThreadNoteButton({
               }}
             />
             <div className="flex items-center justify-between gap-2 text-muted-foreground text-xs">
-              <span>
-                {canEdit ? gt("Saves when you click away · Esc to cancel") : gt("Read only")}
-              </span>
+              <span>{canEdit ? gt`Saves when you click away · Esc to cancel` : gt`Read only`}</span>
               {text.length > COUNTER_THRESHOLD ? (
                 <span className="tabular-nums">
                   {text.length.toLocaleString()} / {THREAD_NOTE_MAX_LENGTH.toLocaleString()}

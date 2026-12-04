@@ -85,7 +85,7 @@ export function ThreadDetailsNote({
     onEditEnd?.();
   };
   const sendNoteFromRow = useEffectEvent(() => sendNote(note));
-  const sendLabel = sendDisabledReason ?? gt("Send note as prompt");
+  const sendLabel = sendDisabledReason ?? gt`Send note as prompt`;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves an edit still open when the section unmounts (panel closed by keyboard, density change), where no blur fires
   useEffect(
@@ -102,7 +102,7 @@ export function ThreadDetailsNote({
   return (
     <ThreadDetailsSection
       headingId="thread-details-note-heading"
-      title={gt("Thread note")}
+      title={gt`Thread note`}
       showHeading={false}
     >
       <div className="flex flex-col">
@@ -111,8 +111,8 @@ export function ThreadDetailsNote({
             <Textarea
               size="sm"
               rows={4}
-              aria-label={gt("Thread note")}
-              placeholder={gt("Add a note for this thread…")}
+              aria-label={gt`Thread note`}
+              placeholder={gt`Add a note for this thread…`}
               maxLength={THREAD_NOTE_MAX_LENGTH}
               ref={attachTextarea}
               value={draft}
@@ -186,8 +186,8 @@ export function ThreadDetailsNote({
             >
               <StickyNoteIcon className={`${THREAD_DETAILS_PANEL_ICON_CLASS} mt-px`} aria-hidden />
               <span className={NOTE_TEXT_CLASS}>
-                {hasNote ? <span className="sr-only">{gt("Edit thread note:")} </span> : null}
-                {hasNote ? note : gt("Add note")}
+                {hasNote ? <span className="sr-only">{gt`Edit thread note:`} </span> : null}
+                {hasNote ? note : gt`Add note`}
               </span>
               <PencilIcon
                 aria-hidden

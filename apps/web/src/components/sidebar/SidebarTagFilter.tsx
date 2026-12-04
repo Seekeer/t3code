@@ -53,7 +53,7 @@ export function SidebarTagFilter(props: {
   const filter = useComboboxFilter();
   const highlightedTagRef = useRef<string | null>(null);
   const items: TagFilterItem[] = [
-    { value: ALL_TAGS_VALUE, label: gt("All tags"), count: null },
+    { value: ALL_TAGS_VALUE, label: gt`All tags`, count: null },
     ...tags.map((entry) => ({ value: entry.tag, label: entry.tag, count: entry.count })),
   ];
   const query = menu.query.trim();
@@ -109,8 +109,8 @@ export function SidebarTagFilter(props: {
           <SidebarHeaderIconButton
             label={
               selectedTags.length > 0
-                ? gt("Filter threads by tag: {tags}", { tags: selectedTags.join(", ") })
-                : gt("Filter threads by tag")
+                ? gt`Filter threads by tag: ${{ tags: selectedTags.join(", ") }}`
+                : gt`Filter threads by tag`
             }
           />
         }
@@ -132,8 +132,8 @@ export function SidebarTagFilter(props: {
         finalFocus={(closeType) => closeType === "keyboard"}
       >
         <ComboboxSearchInput
-          aria-label={gt("Search tags")}
-          placeholder={gt("Search tags...")}
+          aria-label={gt`Search tags`}
+          placeholder={gt`Search tags...`}
           value={menu.query}
           onKeyDown={(event) => {
             if (event.defaultPrevented || event.nativeEvent.isComposing) return;

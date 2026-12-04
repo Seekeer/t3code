@@ -66,11 +66,11 @@ export function ThreadNoteSheet({ route }: ThreadNoteSheetProps) {
           <TextInput
             multiline
             autoFocus
-            accessibilityLabel={gt("Thread note")}
+            accessibilityLabel={gt`Thread note`}
             value={draft}
             onChangeText={setDraft}
             maxLength={THREAD_NOTE_MAX_LENGTH}
-            placeholder={gt("Add a note for this thread…")}
+            placeholder={gt`Add a note for this thread…`}
             textAlignVertical="top"
             className="min-h-40 rounded-xl bg-subtle px-4 py-3 text-base"
           />
@@ -87,9 +87,9 @@ export function ThreadNoteSheet({ route }: ThreadNoteSheetProps) {
         </ScrollView>
       </ScreenContent>
       <SheetHeader
-        title={gt("Note", { $context: "private thread note" })}
+        title={gt({ context: "private thread note" })`Note`}
         onCancel={() => navigation.goBack()}
-        confirm={{ label: gt("Done"), onPress: save }}
+        confirm={{ label: gt`Done`, onPress: save }}
       />
     </View>
   );
