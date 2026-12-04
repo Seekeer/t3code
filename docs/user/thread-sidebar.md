@@ -104,7 +104,7 @@ Fork a completed response to continue from that point in a separate conversation
 
 Next to an assistant response, **Fork into a new root thread** opens a top-level conversation with the history through that response. **Fork from this response** creates a nested fork. To reorganize an existing branch, right-click its sidebar row and choose **Move up one level** or **Move to root**. Its children move with it.
 
-To nest a conversation under another one, drag it onto the center of the target row in the same project and sidebar section. The target gets an outline. In **Active** and **Pinned**, drop on the top or bottom 15% of a top-level card to insert before or after it. The line shows the insertion point.
+To nest a conversation under another one, drag it onto the center of the target row in the same project and sidebar section. The target gets an outline. Drop on the top or bottom 15% of a child card to insert the conversation among its siblings. The same gesture reorders top-level cards in **Active** and **Pinned**. The line shows the insertion point.
 
 A fork in a different section remains in that section, so active work stays visible when its source is settled. On mobile, forks continue to appear as separate threads.
 

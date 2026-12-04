@@ -529,13 +529,19 @@ type SortableThreadRowProps = Omit<SidebarThreadRowProps, "sortable"> & {
   children?: ReactNode;
 };
 
-function insertionMarkerClass(edge: "before" | "after" | undefined) {
+function SidebarInsertionMarker(
+  props: Pick<SidebarThreadRowProps, "insertionEdge" | "insertionDepth">,
+) {
+  if (props.insertionEdge === undefined) return null;
   return (
-    edge &&
-    cn(
-      "relative after:pointer-events-none after:absolute after:inset-x-2 after:z-30 after:h-0.5 after:rounded-full after:bg-primary",
-      edge === "before" ? "after:top-0" : "after:bottom-0",
-    )
+    <span
+      aria-hidden
+      className={cn(
+        "pointer-events-none absolute end-2 z-30 h-0.5 rounded-full bg-primary",
+        props.insertionEdge === "before" ? "top-0" : "bottom-0",
+      )}
+      style={{ insetInlineStart: 8 + (props.insertionDepth ?? 0) * LINEAGE_INDENT_PX }}
+    />
   );
 }
 
@@ -605,9 +611,10 @@ export function SortableThreadRow(props: SortableThreadRowProps) {
       className={cn(
         "list-none",
         isDragging && "relative z-20",
-        insertionMarkerClass(insertionEdge),
+        insertionEdge !== undefined && "relative",
       )}
     >
+      <SidebarInsertionMarker insertionEdge={insertionEdge} insertionDepth={props.insertionDepth} />
       <ul role="presentation" className="flex flex-col gap-px">
         {row}
         {children}
@@ -721,6 +728,8 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: 
 type SidebarThreadRowProps = {
   grouped?: boolean;
   insertionEdge?: "before" | "after" | undefined;
+  insertionDepth?: number | undefined;
+  nestingTarget?: boolean;
   nestingEnabled?: boolean;
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
@@ -867,9 +876,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   );
   const { leaseLiveStatus, rowRef: leaseRowRef } = useSidebarRowSubscriptionLease(props.isActive);
   const { revealRef } = props;
-  const { setNodeRef: setNestingNode, isOver: isNestingTarget } = useDroppable({
+  const { setNodeRef: setNestingNode } = useDroppable({
     id: sidebarNestingTargetId(threadKey),
   });
+  const isNestingTarget = props.nestingTarget === true;
   const rowRef = (row: HTMLElement | null) => {
     const stopReveal = row === null ? undefined : revealRef?.(row, threadKey);
     setNestingNode(row);
@@ -1513,9 +1523,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
           sortable?.isDragging && "relative z-20",
           lineageDepth > 0 && "relative",
-          insertionMarkerClass(props.insertionEdge),
+          props.insertionEdge !== undefined && "relative",
         )}
       >
+        <SidebarInsertionMarker
+          insertionEdge={props.insertionEdge}
+          insertionDepth={props.insertionDepth}
+        />
         {lineageGuides}
         <ThreadHoverCardTrigger
           card={detailsTooltip}
@@ -1734,9 +1748,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         metaLineEmpty && "[contain-intrinsic-size:auto_60px]",
         sortable?.isDragging && "relative z-20",
         lineageDepth > 0 && "relative",
-        insertionMarkerClass(props.insertionEdge),
+        props.insertionEdge !== undefined && "relative",
       )}
     >
+      <SidebarInsertionMarker
+        insertionEdge={props.insertionEdge}
+        insertionDepth={props.insertionDepth}
+      />
       {lineageGuides}
       <ThreadHoverCardTrigger
         card={detailsTooltip}

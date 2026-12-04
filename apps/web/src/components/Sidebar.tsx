@@ -167,6 +167,8 @@ import {
   buildSidebarLineageForest,
   flattenSidebarLineage,
   resolveSidebarLineageRowKey,
+  resolveSidebarInsertionMarker,
+  sidebarChildOrderKeyForDrop,
   sidebarLineageTopKey,
   type SidebarLineageRow,
 } from "./sidebar/sidebarLineage";
@@ -706,6 +708,7 @@ function useSidebarThreads(input: {
     routeTopThreadKey:
       routeListedKey === null ? null : sidebarLineageTopKey(routeListedKey, lineageForest),
     lineageRowByKey,
+    sidebarChildrenByKey: lineageForest.childrenByKey,
     nestedRowsByTopKey,
     searchableThreads: [
       ...partition.pinnedThreads,
@@ -1093,7 +1096,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     environmentId: EnvironmentId,
     input: Pick<
       Parameters<typeof updateThreadMetadata>[0]["input"],
-      "threadId" | "moveToSidebarAncestor" | "moveUnderSidebarThread"
+      "threadId" | "moveToSidebarAncestor" | "moveUnderSidebarThread" | "sidebarChildOrderKey"
     >,
   ) => {
     const result = await updateThreadMetadata({ environmentId, input });
@@ -1551,6 +1554,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeRowThreadKey,
     routeTopThreadKey,
     lineageRowByKey,
+    sidebarChildrenByKey,
     nestedRowsByTopKey,
   } = useSidebarThreads({
     projectScopeKey: listScopeKey,
@@ -2285,7 +2289,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     previousShelfExpansionKeyRef.current = shelfExpansionKey;
     listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
   }, [listMotionPass, shelfExpansionKey]);
-  const canNestThreadUnder = (sourceKey: string, parentKey: string) => {
+  const canNestThreadUnder = (sourceKey: string, parentKey: string, allowSameParent = false) => {
     const source = threadByKey.get(sourceKey);
     const parent = threadByKey.get(parentKey);
     const section = sectionByThreadKey.get(sourceKey);
@@ -2297,7 +2301,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       source.projectId !== parent.projectId ||
       serverConfigs.get(source.environmentId)?.environment.capabilities.sidebarThreadNesting !==
         true ||
-      lineageRowByKey.get(sourceKey)?.parentKey === parentKey
+      (!allowSameParent && lineageRowByKey.get(sourceKey)?.parentKey === parentKey)
     )
       return false;
     let key = parentKey;
@@ -2309,6 +2313,44 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     return false;
   };
+  const resolveChildInsertion = (
+    sourceKey: string,
+    targetKey: string,
+    edge: SidebarInsertionEdge,
+  ) => {
+    const target = lineageRowByKey.get(targetKey);
+    if (!target?.parentKey || sourceKey === targetKey) return null;
+    const source = threadByKey.get(sourceKey);
+    const parent = threadByKey.get(target.parentKey);
+    const siblings = sidebarChildrenByKey.get(target.parentKey);
+    if (
+      !source ||
+      !parent ||
+      !siblings ||
+      serverConfigs.get(source.environmentId)?.environment.capabilities
+        .sidebarThreadChildReorder !== true ||
+      !canNestThreadUnder(sourceKey, target.parentKey, true)
+    )
+      return null;
+    const orderKey = sidebarChildOrderKeyForDrop(
+      siblings,
+      parent.id,
+      source.id,
+      target.thread.id,
+      edge,
+    );
+    return orderKey === null ? null : { source, parent, orderKey };
+  };
+  const insertionMarker =
+    dragState?.overKey && dragState.insertionEdge !== undefined
+      ? resolveSidebarInsertionMarker(
+          orderedThreadKeys,
+          lineageRowByKey,
+          sectionByThreadKey,
+          sidebarNestingThreadKey(dragState.overKey) ?? dragState.overKey,
+          dragState.insertionEdge,
+        )
+      : null;
   const handleThreadDragOver = (event: DragOverEvent | DragMoveEvent) => {
     const activeKey = String(event.active.id);
     const hit = event.collisions?.[0];
@@ -2358,6 +2400,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (source === undefined) return createSidebarCollisionDetection(() => false);
     return createSidebarCollisionDetection(
       (id, edge) => {
+        if (edge !== undefined && lineageRowByKey.get(id)?.parentKey != null) {
+          return resolveChildInsertion(draggedThreadKey, id, edge) !== null;
+        }
         if (
           edge !== undefined &&
           (projectFolders !== null || lineageRowByKey.get(draggedThreadKey)?.depth !== 0)
@@ -2406,6 +2451,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (hit === undefined) return;
     const overId = String(hit.id);
     const parentKey = sidebarNestingThreadKey(overId);
+    const edge = sidebarInsertionEdge(event.collisions, overId);
+    if (parentKey !== null && edge !== undefined) {
+      const insertion = resolveChildInsertion(activeKey, parentKey, edge);
+      if (!insertion || !checkThreadOperations([insertion.source])) return;
+      await moveSidebarThread(insertion.source.environmentId, {
+        threadId: insertion.source.id,
+        moveUnderSidebarThread: insertion.parent.id,
+        sidebarChildOrderKey: insertion.orderKey,
+      });
+      return;
+    }
     if (parentKey !== null) {
       const source = threadByKey.get(activeKey);
       const parent = threadByKey.get(parentKey);
@@ -2428,12 +2484,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     if (projectFolders !== null || lineageRowByKey.get(activeKey)?.depth !== 0) return;
     const activeSection = sectionByThreadKey.get(activeKey);
-    const target = resolveSidebarDropTarget(
-      sidebarListItems,
-      activeKey,
-      overId,
-      sidebarInsertionEdge(event.collisions, overId),
-    );
+    const target = resolveSidebarDropTarget(sidebarListItems, activeKey, overId, edge);
     const activeThread = threadByKey.get(activeKey);
     if (activeSection === undefined || target === null || activeThread === undefined) return;
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
@@ -3854,10 +3905,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               .sidebarThreadNesting === true
                           }
                           contextDrag={isContextDrag || staticDragPreview}
+                          nestingTarget={
+                            dragState?.overKey != null &&
+                            !dragState.contextDrag &&
+                            dragState.insertionEdge === undefined &&
+                            sidebarNestingThreadKey(dragState.overKey) === threadKey
+                          }
                           insertionEdge={
-                            !isContextDrag && dragState?.overKey === threadKey
-                              ? dragState.insertionEdge
+                            !dragState?.contextDrag && insertionMarker?.key === threadKey
+                              ? insertionMarker.edge
                               : undefined
+                          }
+                          insertionDepth={
+                            insertionMarker?.key === threadKey ? insertionMarker.depth : undefined
                           }
                           sortableDisabled={
                             renamingThreadKey === threadKey ||

@@ -1,6 +1,8 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { isSidebarListedLineage, sidebarParentThreadId, type ThreadId } from "@t3tools/contracts";
+import { LEADING_ORDER_TIER, pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
+import type { SidebarInsertionEdge } from "../Sidebar.logic";
 
 export type SidebarLineageThread = Pick<
   EnvironmentThreadShell,
@@ -12,7 +14,7 @@ export interface SidebarLineageForest<T> {
   /** Rows that render under a parent, so sections leave them out. */
   readonly nested: ReadonlySet<string>;
   readonly parentByKey: ReadonlyMap<string, string>;
-  /** In launch order. */
+  /** Launch order with explicit placements interleaved. */
   readonly childrenByKey: ReadonlyMap<string, ReadonlyArray<T>>;
 }
 
@@ -33,6 +35,75 @@ export interface SidebarLineageRow<T> {
 
 const keyOf = (thread: Pick<SidebarLineageThread, "environmentId" | "id">) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+
+const utf8 = new TextEncoder();
+function alphabeticalBytes(value: string) {
+  let encoded = "";
+  for (const byte of utf8.encode(value)) {
+    encoded += String.fromCharCode(98 + Math.floor(byte / 25), 98 + (byte % 25));
+  }
+  return encoded;
+}
+
+function sidebarChildOrderKey(thread: SidebarLineageThread, parentId: ThreadId) {
+  const placement = thread.lineage.sidebarPlacement;
+  return placement?.parentThreadId === parentId && placement.orderKey !== undefined
+    ? placement.orderKey
+    : `${LEADING_ORDER_TIER}${alphabeticalBytes(thread.createdAt + "\0" + thread.id)}an`;
+}
+
+export function sidebarChildOrderKeyForDrop(
+  siblings: readonly SidebarLineageThread[],
+  parentId: ThreadId,
+  sourceId: ThreadId,
+  targetId: ThreadId,
+  edge: SidebarInsertionEdge,
+): string | null {
+  const others = siblings.filter((thread) => thread.id !== sourceId);
+  const index = others.findIndex((thread) => thread.id === targetId);
+  if (index === -1) return null;
+  const slot = index + Number(edge === "after");
+  const previous = others[slot - 1];
+  const next = others[slot];
+  const upper = next ? sidebarChildOrderKey(next, parentId) : null;
+  const midpoint = pinOrderKeyBetween(
+    previous ? sidebarChildOrderKey(previous, parentId) : null,
+    upper,
+  );
+  if (midpoint === null) return null;
+  // Distinct concurrent moves into one gap need distinct keys, still below the upper bound.
+  const suffix = upper?.startsWith(midpoint)
+    ? (/^a*/.exec(upper.slice(midpoint.length))?.[0] ?? "")
+    : "";
+  return `${midpoint}${suffix}a${alphabeticalBytes(sourceId)}n`;
+}
+
+export function resolveSidebarInsertionMarker(
+  orderedKeys: readonly string[],
+  rows: ReadonlyMap<string, SidebarLineageRow<SidebarLineageThread>>,
+  rootSections: ReadonlyMap<string, string>,
+  key: string,
+  edge: SidebarInsertionEdge,
+) {
+  const row = rows.get(key);
+  if (!row || edge === "before") return { key, edge, depth: row?.depth ?? 0 };
+  let last = key;
+  for (let i = orderedKeys.indexOf(key) + 1; i < orderedKeys.length; i++) {
+    const next = rows.get(orderedKeys[i]!);
+    if (!next) break;
+    if (next.depth <= row.depth) {
+      if (
+        next.parentKey === row.parentKey &&
+        (row.parentKey !== null || rootSections.get(next.key) === rootSections.get(key))
+      ) {
+        return { key: next.key, edge: "before" as const, depth: row.depth };
+      }
+      break;
+    }
+    last = next.key;
+  }
+  return { key: row.depth === 0 ? key : last, edge, depth: row.depth };
+}
 
 /**
  * Nests each candidate under its nearest rendering ancestor by stored lineage; a subagent whose
@@ -126,11 +197,30 @@ export function buildSidebarLineageForest<T extends SidebarLineageThread>(input:
     if (siblings === undefined) children.set(parentKey, [thread]);
     else siblings.push(thread);
   }
-  for (const siblings of children.values()) {
-    siblings.sort(
-      (left, right) =>
-        left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id),
+  for (const [parentKey, siblings] of children) {
+    const parentId = candidateByKey.get(parentKey)!.id;
+    if (!siblings.some((thread) => thread.lineage.sidebarPlacement?.orderKey !== undefined)) {
+      siblings.sort((left, right) =>
+        left.createdAt < right.createdAt
+          ? -1
+          : left.createdAt > right.createdAt
+            ? 1
+            : left.id < right.id
+              ? -1
+              : left.id > right.id
+                ? 1
+                : 0,
+      );
+      continue;
+    }
+    const keys = new Map(
+      siblings.map((thread) => [thread, sidebarChildOrderKey(thread, parentId)]),
     );
+    siblings.sort((left, right) => {
+      const a = keys.get(left)!;
+      const b = keys.get(right)!;
+      return a < b ? -1 : a > b ? 1 : left.id.localeCompare(right.id);
+    });
   }
   return { nested: new Set(parentByKey.keys()), parentByKey, childrenByKey: children };
 }

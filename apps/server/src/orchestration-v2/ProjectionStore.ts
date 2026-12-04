@@ -56,6 +56,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   IDLE_COMPACTION_TEXT,
+  OrchestrationV2SidebarPlacement,
   idleCompactionOf,
   isQueuedProviderThreadPlaceholder,
   OrchestrationV2AppThreadJson as OrchestrationV2AppThreadJsonSchema,
@@ -1343,7 +1344,7 @@ const encodeTimelineSources = Schema.encodeEffect(
   ),
 );
 const decodeSidebarPlacement = Schema.decodeSync(
-  Schema.fromJsonString(Schema.Struct({ parentThreadId: Schema.NullOr(ThreadId) })),
+  Schema.fromJsonString(OrchestrationV2SidebarPlacement),
 );
 const shellIndexLineage = (row: {
   readonly relationship_to_parent: string | null;

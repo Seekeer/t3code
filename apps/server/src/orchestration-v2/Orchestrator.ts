@@ -4592,6 +4592,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.threadId} branch changed before the metadata update could be applied.`,
       });
     }
+    if (
+      command.type === "thread.metadata.update" &&
+      command.sidebarChildOrderKey !== undefined &&
+      (command.moveUnderSidebarThread === undefined ||
+        !/^0?[a-z]*[b-z]$/.test(command.sidebarChildOrderKey))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "A sidebar order key requires a destination parent and a valid fractional key.",
+      });
+    }
     if (command.type === "thread.metadata.update" && command.moveUnderSidebarThread !== undefined) {
       const parent = yield* findThread(command.moveUnderSidebarThread);
       const isAvailable = (candidate: OrchestrationV2AppThread) =>
@@ -5302,7 +5314,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : {
                   lineage: {
                     ...thread.lineage,
-                    sidebarPlacement: { parentThreadId: sidebarParent },
+                    sidebarPlacement: {
+                      parentThreadId: sidebarParent,
+                      ...(command.sidebarChildOrderKey === undefined
+                        ? {}
+                        : { orderKey: command.sidebarChildOrderKey }),
+                    },
                   },
                 }),
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),

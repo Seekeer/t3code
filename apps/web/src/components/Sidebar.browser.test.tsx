@@ -498,7 +498,7 @@ describe("sidebar thread menu", () => {
 });
 
 describe("nested conversation branches", () => {
-  it.each(["before", "after", "nested"] as const)(
+  it.each(["before", "after", "nested", "child-insert", "child-reorder"] as const)(
     "keeps the target in place and applies the %s drop shown by the cue",
     async (drop) => {
       using _drafts = isolateComposerDrafts();
@@ -519,19 +519,20 @@ describe("nested conversation branches", () => {
 
       const owner = project("drag-nesting");
       const parent = threadShell(owner.id, 1);
+      const childDrop = drop === "child-insert" || drop === "child-reorder";
+      const childLineage = {
+        parentThreadId: parent.id,
+        rootThreadId: parent.id,
+        relationshipToParent: "fork" as const,
+      };
       const sourceShell = threadShell(owner.id, 0);
       const source =
-        drop !== "nested"
+        drop !== "nested" && drop !== "child-reorder"
           ? sourceShell
-          : {
-              ...sourceShell,
-              lineage: {
-                parentThreadId: parent.id,
-                rootThreadId: parent.id,
-                relationshipToParent: "fork" as const,
-              },
-            };
-      const target = threadShell(owner.id, 2);
+          : { ...sourceShell, lineage: childLineage };
+      const targetShell = threadShell(owner.id, 2);
+      const target = childDrop ? { ...targetShell, lineage: childLineage } : targetShell;
+      const next = { ...threadShell(owner.id, 3), lineage: childLineage };
       const move = vi.fn().mockResolvedValue({ _tag: "Success" });
       vi.mocked(useOrchestrationCommand).mockReturnValue(move);
       using _configLoaded = vi
@@ -540,14 +541,18 @@ describe("nested conversation branches", () => {
       vi.mocked(readEnvironmentScope).mockReturnValue(true);
       vi.mocked(useEnvironmentScope).mockReturnValue(true);
       vi.mocked(useProjects).mockReturnValue([owner]);
-      vi.mocked(useQuietThreadShells).mockReturnValue([source, target, parent]);
+      vi.mocked(useQuietThreadShells).mockReturnValue(
+        childDrop ? [source, target, parent, next] : [source, target, parent],
+      );
       vi.mocked(useConnectedEnvironmentIds).mockReturnValue([owner.environmentId]);
       vi.mocked(useServerConfigs).mockReturnValue(
         new Map([
           [
             owner.environmentId,
             {
-              environment: { capabilities: { sidebarThreadNesting: true } },
+              environment: {
+                capabilities: { sidebarThreadNesting: true, sidebarThreadChildReorder: true },
+              },
             } as EnvironmentServerConfig,
           ],
         ]),
@@ -584,8 +589,57 @@ describe("nested conversation branches", () => {
       const targetY = targetBounds.top + targetBounds.height / 2;
       const top = targetBounds.top + targetBounds.height * 0.1;
       const bottom = targetBounds.bottom - targetBounds.height * 0.1;
+      const marker = () => screen.container.querySelector("[data-sidebar-insertion]");
+      if (childDrop) {
+        await pointer(row(target.id), "pointermove", bottom, 1);
+        const sharedMarker = marker();
+        expect(sharedMarker).toBe(row(next.id).closest("[data-sidebar-insertion]"));
+        expect(sharedMarker).not.toBeNull();
+        expect(row(target.id).dataset.sidebarNestingTarget).toBeUndefined();
+        const nextBounds = row(next.id).getBoundingClientRect();
+        const nextTop = nextBounds.top + nextBounds.height * 0.1;
+        await pointer(row(next.id), "pointermove", nextTop, 1);
+        expect(marker()).toBe(sharedMarker);
+        await pointer(row(next.id), "pointerup", nextTop, 0);
+        await act(() => row(next.id).click());
+        await vi.waitFor(() =>
+          expect(move).toHaveBeenCalledExactlyOnceWith({
+            environmentId: source.environmentId,
+            input: {
+              threadId: source.id,
+              moveUnderSidebarThread: parent.id,
+              sidebarChildOrderKey: expect.any(String),
+            },
+          }),
+        );
+        const orderKey = move.mock.lastCall![0].input.sidebarChildOrderKey;
+        vi.mocked(useQuietThreadShells).mockReturnValue([
+          {
+            ...source,
+            lineage: {
+              ...source.lineage,
+              sidebarPlacement: { parentThreadId: parent.id, orderKey },
+            },
+          },
+          target,
+          parent,
+          next,
+        ]);
+        await screen.rerender(sidebar());
+        expect(
+          [...screen.container.querySelectorAll<HTMLElement>("[data-thread-item]")].map(
+            ({ dataset }) => dataset.threadItem,
+          ),
+        ).toEqual([parent, target, source, next].map(({ id }) => `local:${id}`));
+        return;
+      }
       if (drop !== "nested") {
+        const previous = row(parent.id);
+        const previousRect = previous.getBoundingClientRect();
+        await pointer(previous, "pointermove", previousRect.bottom - previousRect.height * 0.1, 1);
+        const sharedMarker = marker();
         await pointer(row(target.id), "pointermove", top, 1);
+        expect(marker()).toBe(sharedMarker);
         expect(
           row(target.id)
             .closest("[data-sidebar-insertion]")

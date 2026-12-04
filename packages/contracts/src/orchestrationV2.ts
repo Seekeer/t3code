@@ -187,12 +187,17 @@ export const OrchestrationV2ProviderRef = Schema.Struct({
 });
 export type OrchestrationV2ProviderRef = typeof OrchestrationV2ProviderRef.Type;
 
+export const OrchestrationV2SidebarPlacement = Schema.Struct({
+  parentThreadId: Schema.NullOr(ThreadId),
+  orderKey: Schema.optional(TrimmedNonEmptyString),
+});
+
 export const OrchestrationV2AppThreadLineage = Schema.Struct({
   parentThreadId: Schema.NullOr(ThreadId),
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
   rootThreadId: ThreadId,
   /** Sidebar placement leaves the provider family and fork history intact. */
-  sidebarPlacement: Schema.optional(Schema.Struct({ parentThreadId: Schema.NullOr(ThreadId) })),
+  sidebarPlacement: Schema.optional(OrchestrationV2SidebarPlacement),
   sideChat: Schema.optional(Schema.Boolean),
   /** An agent step of a workflow run, which the thread's `workflowRun` names. */
   workflowStep: Schema.optional(Schema.Boolean),
@@ -3521,6 +3526,7 @@ export const OrchestrationV2Command = Schema.Union([
     worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
     moveToSidebarAncestor: Schema.optional(Schema.NullOr(ThreadId)),
     moveUnderSidebarThread: Schema.optional(ThreadId),
+    sidebarChildOrderKey: Schema.optional(TrimmedNonEmptyString),
     expectedWorktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
     expectedBranch: Schema.optional(Schema.NullOr(GitRefName)),
     /** A message queued in the same commit, so a workspace change cannot settle the thread first. */

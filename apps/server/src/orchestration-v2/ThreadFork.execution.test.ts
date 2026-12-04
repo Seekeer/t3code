@@ -115,6 +115,22 @@ it.effect("serializes reciprocal sidebar moves without changing thread lineage",
     });
     yield* orchestrator.dispatch({
       type: "thread.metadata.update",
+      commandId: CommandId.make("order-sidebar-child"),
+      threadId: child,
+      moveUnderSidebarThread: parent,
+      sidebarChildOrderKey: "0bn",
+    });
+    assert.deepEqual((yield* orchestrator.getThreadShell(child))?.lineage.sidebarPlacement, {
+      parentThreadId: parent,
+      orderKey: "0bn",
+    });
+    const active = yield* orchestrator.listActiveThreads(projectId);
+    assert.deepEqual(active.find((entry) => entry.id === child)?.lineage.sidebarPlacement, {
+      parentThreadId: parent,
+      orderKey: "0bn",
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.metadata.update",
       commandId: CommandId.make("lift-to-root"),
       threadId: child,
       moveToSidebarAncestor: null,

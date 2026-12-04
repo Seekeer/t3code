@@ -5,6 +5,7 @@ import {
   buildSidebarLineageForest,
   flattenSidebarLineage,
   resolveSidebarLineageRowKey,
+  sidebarChildOrderKeyForDrop,
   sidebarLineageTopKey,
   type SidebarLineageThread,
 } from "./sidebarLineage";
@@ -17,6 +18,7 @@ function thread(
     readonly parent?: string;
     readonly projectId?: string;
     readonly sidebarParent?: string | null;
+    readonly sidebarOrderKey?: string;
     readonly relationship?: "subagent" | "fork";
     readonly root?: string;
     readonly sideChat?: boolean;
@@ -39,6 +41,9 @@ function thread(
             sidebarPlacement: {
               parentThreadId:
                 options.sidebarParent === null ? null : ThreadId.make(options.sidebarParent),
+              ...(options.sidebarOrderKey === undefined
+                ? {}
+                : { orderKey: options.sidebarOrderKey }),
             },
           }),
       ...(options.sideChat ? { sideChat: true } : {}),
@@ -76,6 +81,27 @@ function tree(
 }
 
 describe("buildSidebarLineageForest", () => {
+  it("preserves siblings with the same launch timestamp around concurrent insertions", () => {
+    const root = thread("root");
+    const first = thread("a", { parent: "root" });
+    const last = thread("b", { parent: "root" });
+    const siblings = [first, last];
+    const orderKey = (id: string) =>
+      sidebarChildOrderKeyForDrop(siblings, root.id, ThreadId.make(id), last.id, "before")!;
+    const moved = (id: string, key: string) =>
+      thread(id, { sidebarParent: "root", sidebarOrderKey: key });
+    const x = orderKey("x");
+    const y = orderKey("y");
+    expect(x).not.toBe(y);
+    expect(tree([root, first, last, moved("y", y), moved("x", x)]).shape).toEqual([
+      "root",
+      "  a",
+      "  x",
+      "  y",
+      "  b",
+    ]);
+  });
+
   it("keeps forks in their own project, including chains through filtered parents", () => {
     const root = thread("root", { projectId: "one" });
     const middle = thread("middle", { parent: "root", relationship: "fork", projectId: "two" });

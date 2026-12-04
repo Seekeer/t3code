@@ -156,6 +156,7 @@ export type MarkThreadUnreadInput = ThreadCommandInput;
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly moveToSidebarAncestor?: ThreadId | null;
   readonly moveUnderSidebarThread?: ThreadId;
+  readonly sidebarChildOrderKey?: string;
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecoveryUpdate | null;
   readonly title?: string;
   readonly modelSelection?: ModelSelection;
@@ -758,6 +759,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
       input.worktreePath !== undefined ||
       input.moveToSidebarAncestor !== undefined ||
       input.moveUnderSidebarThread !== undefined ||
+      input.sidebarChildOrderKey !== undefined ||
       input.regenerateTitle !== undefined ||
       input.linkedPullRequest !== undefined ||
       input.limitRecovery !== undefined
@@ -770,6 +772,9 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
         ...(input.moveUnderSidebarThread === undefined
           ? {}
           : { moveUnderSidebarThread: input.moveUnderSidebarThread }),
+        ...(input.sidebarChildOrderKey === undefined
+          ? {}
+          : { sidebarChildOrderKey: input.sidebarChildOrderKey }),
         ...(input.limitRecovery === undefined ? {} : { limitRecovery: input.limitRecovery }),
         commandId,
         threadId: input.threadId,

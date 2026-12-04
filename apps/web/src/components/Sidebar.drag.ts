@@ -118,12 +118,12 @@ export function createSidebarCollisionDetection(
           ? [{ id: container.id, data: { droppableContainer: container, value: 0 } }]
           : [];
       }
-      const root = sortingContainers.find(({ id }) => id === key);
-      return root && key !== args.active.id && isValidTarget(key, edge)
+      const dropTarget = sortingContainers.find(({ id }) => id === key) ?? container;
+      return key !== args.active.id && isValidTarget(key, edge)
         ? [
             {
-              id: root.id,
-              data: { droppableContainer: root, value: 0, sidebarInsertionEdge: edge },
+              id: dropTarget.id,
+              data: { droppableContainer: dropTarget, value: 0, sidebarInsertionEdge: edge },
             },
           ]
         : [];

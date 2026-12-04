@@ -264,6 +264,7 @@ export const make = Effect.gen(function* () {
       threadActiveReorder: true,
       sidebarThreadPlacement: true,
       sidebarThreadNesting: true,
+      sidebarThreadChildReorder: true,
       threadAutoSettleOptOut: true,
       threadProjectFromScratch: true,
       threadTitleRegeneration: true,
