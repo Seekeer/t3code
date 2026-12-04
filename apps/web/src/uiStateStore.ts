@@ -20,6 +20,7 @@ const LEGACY_PERSISTED_STATE_KEYS = [
 
 export interface PersistedUiState {
   projectExpandedById?: Record<string, boolean>;
+  threadLineageExpandedById?: Record<string, boolean>;
   projectOrder?: string[];
   threadLastVisitedAtById?: Record<string, string>;
   collapsedProjectCwds?: string[];
@@ -40,6 +41,8 @@ export interface UiProjectState {
 }
 
 export interface UiThreadState {
+  /** Sidebar parent rows the user opened or closed, by thread key. */
+  threadLineageExpandedById: Record<string, boolean>;
   threadLastVisitedAtById: Record<string, string>;
 }
 
@@ -59,6 +62,7 @@ const initialState: UiState = {
   projectOrder: [],
   sidebarProjectScopeKeys: [],
   sidebarTagScope: [],
+  threadLineageExpandedById: {},
   threadLastVisitedAtById: {},
   defaultAdvertisedEndpointKey: null,
   pullRequestMergeMethod: "merge",
@@ -142,6 +146,7 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
   return {
     projectExpandedById,
     projectOrder,
+    threadLineageExpandedById: sanitizeBooleanRecord(parsed.threadLineageExpandedById),
     threadLastVisitedAtById: sanitizeTimestampRecord(parsed.threadLastVisitedAtById),
     defaultAdvertisedEndpointKey: sanitizeOptionalKey(parsed.defaultAdvertisedEndpointKey),
     sidebarProjectScopeKeys: sanitizeStringArray(
@@ -186,6 +191,7 @@ export function persistState(state: UiState): void {
       JSON.stringify({
         projectExpandedById: state.projectExpandedById,
         projectOrder: state.projectOrder,
+        threadLineageExpandedById: state.threadLineageExpandedById,
         threadLastVisitedAtById: state.threadLastVisitedAtById,
         defaultAdvertisedEndpointKey: state.defaultAdvertisedEndpointKey,
         sidebarProjectScopeKeys: state.sidebarProjectScopeKeys,
@@ -332,6 +338,15 @@ export function setProjectExpanded(
   };
 }
 
+function setThreadLineageExpanded(state: UiState, threadKey: string, expanded: boolean): UiState {
+  return state.threadLineageExpandedById[threadKey] === expanded
+    ? state
+    : {
+        ...state,
+        threadLineageExpandedById: { ...state.threadLineageExpandedById, [threadKey]: expanded },
+      };
+}
+
 export function reorderProjects(
   state: UiState,
   currentProjectOrder: readonly string[],
@@ -384,6 +399,7 @@ interface UiStateStore extends UiState {
   setSidebarTagScope: (tags: readonly string[]) => void;
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
+  setThreadLineageExpanded: (threadKey: string, expanded: boolean) => void;
   reorderProjects: (
     currentProjectOrder: readonly string[],
     draggedProjectIds: readonly string[],
@@ -405,6 +421,8 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
   setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),
   setProjectExpanded: (projectIds, expanded) =>
     set((state) => setProjectExpanded(state, projectIds, expanded)),
+  setThreadLineageExpanded: (threadKey, expanded) =>
+    set((state) => setThreadLineageExpanded(state, threadKey, expanded)),
   reorderProjects: (currentProjectOrder, draggedProjectIds, targetProjectIds) =>
     set((state) =>
       reorderProjects(state, currentProjectOrder, draggedProjectIds, targetProjectIds),

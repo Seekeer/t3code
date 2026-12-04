@@ -231,15 +231,27 @@ export const OrchestrationV2ProviderRef = Schema.Struct({
 });
 export type OrchestrationV2ProviderRef = typeof OrchestrationV2ProviderRef.Type;
 
+export const OrchestrationV2SidebarPlacement = Schema.Struct({
+  parentThreadId: Schema.NullOr(ThreadId),
+  orderKey: Schema.optional(TrimmedNonEmptyString),
+});
+
 export const OrchestrationV2AppThreadLineage = Schema.Struct({
   parentThreadId: Schema.NullOr(ThreadId),
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
   rootThreadId: ThreadId,
+  /** Sidebar placement leaves the provider family and fork history intact. */
+  sidebarPlacement: Schema.optional(OrchestrationV2SidebarPlacement),
   sideChat: Schema.optional(Schema.Boolean),
   /** An agent step of a workflow run, which the thread's `workflowRun` names. */
   workflowStep: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2AppThreadLineage = typeof OrchestrationV2AppThreadLineage.Type;
+
+export const sidebarParentThreadId = (lineage: OrchestrationV2AppThreadLineage) =>
+  lineage.sidebarPlacement === undefined
+    ? lineage.parentThreadId
+    : lineage.sidebarPlacement.parentThreadId;
 
 /**
  * Subagents and side chats live inside their parent's view, and a workflow run's agent steps
@@ -249,6 +261,13 @@ export const isListedThreadLineage = (lineage: OrchestrationV2AppThreadLineage):
   lineage.relationshipToParent !== "subagent" &&
   lineage.sideChat !== true &&
   lineage.workflowStep !== true;
+
+export const isSidebarListedLineage = (lineage: OrchestrationV2AppThreadLineage): boolean =>
+  isListedThreadLineage(lineage) ||
+  (lineage.relationshipToParent === "subagent" &&
+    lineage.sidebarPlacement !== undefined &&
+    !lineage.sideChat &&
+    !lineage.workflowStep);
 
 export const OrchestrationV2ContextTransferType = Schema.Literals([
   "fork",
@@ -2674,6 +2693,8 @@ export const OrchestrationV2ShellSnapshot = Schema.Struct({
   ...OrchestrationV2ThreadShellSnapshot.fields,
   projects: Schema.Array(OrchestrationProjectShell),
   olderSettled: Schema.optionalKey(OrchestrationV2OlderSettledThreads),
+  /** In a trimmed snapshot, the parents of subagent and fork children it left out. */
+  omittedChildParentIds: Schema.optionalKey(Schema.Array(ThreadId)),
 });
 export type OrchestrationV2ShellSnapshot = typeof OrchestrationV2ShellSnapshot.Type;
 
@@ -3613,6 +3634,9 @@ export const OrchestrationV2Command = Schema.Union([
     regenerateTitle: Schema.optional(Schema.Boolean),
     branch: Schema.optional(Schema.NullOr(GitRefName)),
     worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+    moveToSidebarAncestor: Schema.optional(Schema.NullOr(ThreadId)),
+    moveUnderSidebarThread: Schema.optional(ThreadId),
+    sidebarChildOrderKey: Schema.optional(TrimmedNonEmptyString),
     expectedWorktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
     expectedBranch: Schema.optional(Schema.NullOr(GitRefName)),
     /** A message queued in the same commit, so a workspace change cannot settle the thread first. */
@@ -3899,6 +3923,7 @@ export const OrchestrationV2Command = Schema.Union([
     sourceThreadId: ThreadId,
     targetThreadId: ThreadId,
     sourcePoint: OrchestrationV2ThreadForkSourcePoint,
+    forkAtRoot: Schema.optional(Schema.Boolean),
     title: Schema.optional(TrimmedNonEmptyString),
     sideChat: Schema.optional(Schema.Boolean),
     createdAt: Schema.optional(Schema.DateTimeUtc),

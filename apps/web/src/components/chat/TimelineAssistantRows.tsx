@@ -6,7 +6,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, ReplyIcon } from "lucide-react";
+import { GitForkIcon, SquareArrowOutUpRightIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -150,31 +150,49 @@ function AssistantForkButton({
   if (!canFork || onForkFromRun === undefined || projectedItem.item.runId === null) return null;
   const runId = projectedItem.item.runId;
 
+  const fork = (forkAtRoot: boolean) => {
+    setBusy(true);
+    void onForkFromRun({ sourceThreadId: projectedItem.sourceThreadId, runId, forkAtRoot }).finally(
+      () => setBusy(false),
+    );
+  };
+  const nestedLabel = gt("Fork from this response");
+  const rootLabel = gt("Fork into a new root thread");
   return (
-    <SharedTooltipTrigger
-      render={
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            void onForkFromRun({ sourceThreadId: projectedItem.sourceThreadId, runId }).finally(
-              () => setBusy(false),
-            );
-          }}
-          aria-label={gt("Fork from this response")}
-        />
-      }
-      label={
-        <>
-          <T>Fork from this response</T>
-        </>
-      }
-    >
-      <GitForkIcon className={cn("size-3", busy && "animate-pulse")} />
-    </SharedTooltipTrigger>
+    <>
+      <SharedTooltipTrigger
+        label={nestedLabel}
+        render={
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => fork(false)}
+            aria-label={nestedLabel}
+          />
+        }
+      >
+        <GitForkIcon className="size-3" />
+      </SharedTooltipTrigger>
+      {ctx.supportsRootFork && (
+        <SharedTooltipTrigger
+          label={rootLabel}
+          render={
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => fork(true)}
+              aria-label={rootLabel}
+            />
+          }
+        >
+          <SquareArrowOutUpRightIcon className="size-3" />
+        </SharedTooltipTrigger>
+      )}
+    </>
   );
 }
 

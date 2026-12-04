@@ -31,9 +31,9 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 
 ### Working section (beta)
 
-Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input.
+Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to Active when they finish, fail, or need input.
 
-While enabled, Active is sorted by most recent return (manual reordering is paused until you turn it off).
+Active sorts threads by most recent return until you drag them into a specific position.
 
 ### Group threads by project (beta)
 
@@ -97,6 +97,16 @@ On web and desktop, subagents, side chats, and [threads on linked machines](./re
 - Change the default in **Settings → Chat → Open subagents and side chats in**.
 - From a right-panel tab, choose **Open in main view** to promote it.
 - On mobile, they open in the inspector where available, or full screen otherwise.
+
+## Conversation branches
+
+Fork a completed response to continue from that point in a separate conversation. Forks appear under their source thread in the sidebar when both are in the same project and section. Branches start expanded, and the sidebar remembers which ones you collapse. Use the arrow beside a thread title to show or hide its children. The arrow keys also navigate the tree.
+
+Next to an assistant response, **Fork into a new root thread** opens a top-level conversation with the history through that response. **Fork from this response** creates a nested fork. To reorganize an existing branch, right-click its sidebar row and choose **Move up one level** or **Move to root**. Its children move with it.
+
+To nest a conversation under another one, drag it onto the center of the target row in the same project and sidebar section. The target gets an outline. Drop on the top or bottom 15% of a child card to insert the conversation among its siblings. The same gesture reorders top-level cards in **Active** and **Pinned**. The line shows the insertion point.
+
+A fork in a different section remains in that section, so active work stays visible when its source is settled. On mobile, forks continue to appear as separate threads.
 
 ## Side chats
 

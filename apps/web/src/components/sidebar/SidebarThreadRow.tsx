@@ -9,7 +9,8 @@ import { requestCustomSnooze } from "../CustomSnoozeDialog";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
-import { useDraggable } from "@dnd-kit/core";
+import { useDraggable, useDroppable } from "@dnd-kit/core";
+import { sidebarNestingTargetId } from "../Sidebar.drag";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
@@ -43,6 +44,7 @@ import {
   ArrowRightLeftIcon,
   BotIcon,
   CheckIcon,
+  ChevronDownIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   CircleDashedIcon,
@@ -520,6 +522,18 @@ type SortableThreadRowBag = Pick<
   "listeners" | "setNodeRef" | "transform" | "transition" | "isDragging"
 >;
 
+function sortableStyle(
+  transform: SortableThreadRowBag["transform"],
+  transition: SortableThreadRowBag["transition"],
+  isDragging: boolean,
+) {
+  return {
+    transform: CSS.Translate.toString(transform),
+    transition,
+    visibility: !isDragging && transform?.scaleY === 0 ? ("hidden" as const) : undefined,
+  };
+}
+
 export const draftSurfaceClassName = "bg-warning/4 hover:bg-warning/8";
 export const draftPenClassName = "size-3 shrink-0 text-warning-foreground";
 
@@ -545,17 +559,35 @@ export function sidebarCardHeightRem(input: {
 export const SIDEBAR_SORTABLE_DRAG_DISABLED = { draggable: true } as const;
 const SIDEBAR_SORTABLE_DRAG_ENABLED = { draggable: false } as const;
 
+type SortableThreadRowProps = Omit<SidebarThreadRowProps, "sortable"> & {
+  sortableId: string;
+  sortableDisabled: boolean;
+  contextDrag: boolean;
+  children?: ReactNode;
+};
+
+function SidebarInsertionMarker(
+  props: Pick<SidebarThreadRowProps, "insertionEdge" | "insertionDepth">,
+) {
+  if (props.insertionEdge === undefined) return null;
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "pointer-events-none absolute end-2 z-30 h-0.5 rounded-full bg-primary",
+        props.insertionEdge === "before" ? "top-0" : "bottom-0",
+      )}
+      style={{ insetInlineStart: 8 + (props.insertionDepth ?? 0) * LINEAGE_INDENT_PX }}
+    />
+  );
+}
+
 // Takes the row's props rather than a render function: a closure from the
 // sidebar body is new on every sidebar render, which rebuilt the bag and
 // re-rendered every memoized row with it.
-export function SortableThreadRow(
-  props: Omit<SidebarThreadRowProps, "sortable"> & {
-    sortableId: string;
-    sortableDisabled: boolean;
-    contextDrag: boolean;
-  },
-) {
-  const { sortableId, sortableDisabled, contextDrag, ...rowProps } = props;
+export function SortableThreadRow(props: SortableThreadRowProps) {
+  const { sortableId, sortableDisabled, contextDrag, insertionEdge, children, ...rowProps } = props;
+  const grouped = rowProps.lineageExpanded != null;
   const canOperateThread = useEnvironmentScope(
     rowProps.thread.environmentId,
     AuthOrchestrationOperateScope,
@@ -570,12 +602,18 @@ export function SortableThreadRow(
   });
   // dnd-kit memoizes each field but not the bag, so the memoized row would
   // rerender on every shell update without this.
+  const layoutTransform = contextDrag ? null : transform;
+  const layoutTransition = contextDrag && isDragging ? "transform 150ms ease-out" : transition;
+  const dragging = isDragging && !contextDrag;
+  const groupStyle = grouped
+    ? sortableStyle(layoutTransform, layoutTransition, dragging)
+    : undefined;
   const bag = {
     listeners,
     setNodeRef,
-    transform: contextDrag ? null : transform,
-    transition: contextDrag && isDragging ? "transform 150ms ease-out" : transition,
-    isDragging: isDragging && !contextDrag,
+    transform: layoutTransform,
+    transition: layoutTransition,
+    isDragging: dragging,
   };
   // The sidebar arranges rows from quiet shells, which hold still while a
   // thread streams; reading the live shell here re-renders only this row.
@@ -590,7 +628,89 @@ export function SortableThreadRow(
         ? asLaunchingThread(liveThread)
         : liveThread;
   // Keyed by variant so a card/slim switch remounts the row.
-  return <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={thread} sortable={bag} />;
+  const row = (
+    <SidebarThreadRow
+      key={rowProps.variant}
+      {...rowProps}
+      thread={thread}
+      sortable={bag}
+      grouped={grouped}
+      insertionEdge={grouped ? undefined : insertionEdge}
+    />
+  );
+  if (!grouped) return row;
+  // Measure and translate the whole branch, but only its parent row starts a drag.
+  return (
+    <li
+      ref={setNodeRef}
+      style={groupStyle}
+      data-sidebar-insertion={insertionEdge}
+      className={cn(
+        "list-none",
+        isDragging && "relative z-20",
+        insertionEdge !== undefined && "relative",
+      )}
+    >
+      <SidebarInsertionMarker insertionEdge={insertionEdge} insertionDepth={props.insertionDepth} />
+      <ul role="presentation" className="flex flex-col gap-px">
+        {row}
+        {children}
+      </ul>
+    </li>
+  );
+}
+
+/** Nested rows can be moved into another branch, outside the sortable order. */
+export function NestedThreadRow(props: SortableThreadRowProps) {
+  const { sortableId, sortableDisabled, contextDrag, children: _children, ...rowProps } = props;
+  const thread =
+    useThreadShell(scopeThreadRef(rowProps.thread.environmentId, rowProps.thread.id)) ??
+    rowProps.thread;
+  const canOperate = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
+  const { listeners, setNodeRef, transform, isDragging } = useDraggable({
+    id: sortableId,
+    disabled: sortableDisabled || !rowProps.nestingEnabled || !canOperate,
+  });
+  const sortable = {
+    listeners,
+    setNodeRef,
+    transform: contextDrag ? null : transform,
+    transition: undefined,
+    isDragging: isDragging && !contextDrag,
+  };
+  return (
+    <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={thread} sortable={sortable} />
+  );
+}
+
+const LINEAGE_INDENT_PX = 14;
+const LINEAGE_ELBOW_PX = 18;
+
+/** Guide lines in the indent of a nested row; see `SidebarLineageRow.guides`. */
+function LineageGuides(props: { guides: ReadonlyArray<boolean> }) {
+  const offset = (level: number) => level * LINEAGE_INDENT_PX + LINEAGE_INDENT_PX / 2;
+  const rails = props.guides
+    .slice(0, -1)
+    .flatMap((continues, level) => (continues ? [offset(level)] : []));
+  const own = offset(props.guides.length - 1);
+  const continues = props.guides.at(-1) === true;
+  const railClassName =
+    "pointer-events-none absolute top-0 -bottom-px border-l border-sidebar-border";
+  return (
+    <span aria-hidden>
+      {rails.map((left) => (
+        <span key={left} className={railClassName} style={{ left }} />
+      ))}
+      {continues ? <span className={railClassName} style={{ left: own }} /> : null}
+      <span
+        className={cn(
+          "pointer-events-none absolute top-0 border-b border-sidebar-border",
+          !continues && "rounded-bl-md border-l",
+        )}
+        style={{ left: own, width: LINEAGE_INDENT_PX / 2, height: LINEAGE_ELBOW_PX }}
+      />
+    </span>
+  );
 }
 export type SidebarSweepAction = "settle" | "unsettle" | "unsnooze";
 const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
@@ -644,12 +764,23 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: 
 }
 
 type SidebarThreadRowProps = {
+  grouped?: boolean;
+  insertionEdge?: "before" | "after" | undefined;
+  insertionDepth?: number | undefined;
+  nestingTarget?: boolean;
+  nestingEnabled?: boolean;
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   variant: "card" | "slim" | "folder" | "folder-multiline";
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
+  /** Levels below a top-level row; nested rows indent and draw guides. */
+  lineageDepth?: number | undefined;
+  lineageGuides?: ReadonlyArray<boolean> | undefined;
+  /** Null when the row has no children to show. */
+  lineageExpanded?: boolean | null | undefined;
+  onToggleLineage?: ((threadKey: string, expanded: boolean) => void) | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
   snoozeSupported: boolean;
@@ -810,13 +941,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // A preview row draws from its thread alone: its sample checkouts and links don't exist.
   const leaseLiveStatus = leased && !props.preview;
   const { revealRef } = props;
+  const { setNodeRef: setNestingNode } = useDroppable({
+    id: sidebarNestingTargetId(threadKey),
+  });
+  const isNestingTarget = props.nestingTarget === true;
   const rowRef = (row: HTMLElement | null) => {
     const stopReveal = row === null ? undefined : revealRef?.(row, threadKey);
+    setNestingNode(row);
     const releaseLease = leaseRowRef(row);
-    if (!stopReveal) return releaseLease;
     return () => {
-      stopReveal();
+      stopReveal?.();
       releaseLease?.();
+      setNestingNode(null);
     };
   };
   const isRegeneratingTitle = thread.titleRegeneration != null;
@@ -1148,26 +1284,48 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       "opacity-70 transition-opacity hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none",
     isFileDragOver && "ring-1 ring-inset ring-primary/70",
     isFileDragOver && !props.isActive && !isSelected && "bg-sidebar-row-hover",
+    isNestingTarget && "bg-sidebar-row-selected ring-2 ring-inset ring-primary/70",
     props.sortable?.isDragging &&
       "bg-sidebar bg-linear-to-b from-sidebar-row-active to-sidebar-row-active text-sidebar-foreground opacity-100 shadow-lg",
   );
   const sortable = props.sortable;
+  const lineageDepth = props.lineageDepth ?? 0;
+  const paddingInlineStart = lineageDepth > 0 ? lineageDepth * LINEAGE_INDENT_PX : undefined;
   const sortableRootProps = sortable
     ? {
-        ref: sortable.setNodeRef,
-        style: {
-          transform: CSS.Translate.toString(sortable.transform),
-          transition: sortable.transition,
-          // A zero-height boundary also makes dnd-kit scale the source to
-          // zero. Only projected peers use scaleY as a visibility sentinel.
-          visibility:
-            !sortable.isDragging && sortable.transform?.scaleY === 0
-              ? ("hidden" as const)
-              : undefined,
-        },
+        ...(props.grouped
+          ? {}
+          : {
+              ref: sortable.setNodeRef,
+              style: {
+                ...sortableStyle(sortable.transform, sortable.transition, sortable.isDragging),
+                paddingInlineStart,
+              },
+            }),
         ...sortable.listeners,
       }
-    : { style: undefined };
+    : { style: { paddingInlineStart } };
+  const lineageGuides =
+    lineageDepth > 0 && props.lineageGuides ? <LineageGuides guides={props.lineageGuides} /> : null;
+  const lineageExpanded = props.lineageExpanded ?? null;
+  const { onToggleLineage } = props;
+  const lineageToggle =
+    lineageExpanded === null || onToggleLineage === undefined ? null : (
+      <button
+        type="button"
+        data-sidebar-toggle
+        aria-label={lineageExpanded ? gt("Hide child threads") : gt("Show child threads")}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onToggleLineage(threadKey, !lineageExpanded);
+        }}
+        onPointerDown={(event) => event.stopPropagation()}
+        className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted-foreground outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <ChevronDownIcon aria-hidden className={cn("size-3", !lineageExpanded && "-rotate-90")} />
+      </button>
+    );
   const destinationVerb = sortable?.isDragging
     ? props.dropVerb
     : props.sweepAction === "unsnooze"
@@ -1216,7 +1374,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
       className={cn(
         "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
-        sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
+        variant !== "card" && lineageToggle !== null
+          ? "flex-initial"
+          : sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
         shouldRecede ? "font-normal" : "font-medium",
         isRegeneratingTitle
           ? "relative truncate text-muted-foreground"
@@ -1738,14 +1898,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     return (
       <li
         data-thread-item={threadKey}
+        data-sidebar-insertion={props.insertionEdge}
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)]",
           metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
           sortable?.isDragging && "relative z-20",
+          lineageDepth > 0 && "relative",
+          props.insertionEdge !== undefined && "relative",
         )}
       >
+        <SidebarInsertionMarker
+          insertionEdge={props.insertionEdge}
+          insertionDepth={props.insertionDepth}
+        />
+        {lineageGuides}
         <ThreadHoverCardTrigger
           card={detailsTooltip}
           disabled={isRenaming || sortable?.isDragging || props.preview}
@@ -1756,6 +1924,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               tabIndex={0}
               data-sidebar-row={threadKey}
               data-sidebar-parent={props.navigationParent}
+              data-sidebar-nesting-target={isNestingTarget || undefined}
+              aria-expanded={lineageExpanded ?? undefined}
               aria-label={accessibility.label}
               aria-current={accessibility.current}
               data-testid={inFolder ? "sidebar-row-folder" : "sidebar-row-slim"}
@@ -1795,6 +1965,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {draftIndicator}
             {title}
+            {lineageToggle}
             {multiline ? titleLineItems : null}
             {pinIndicator}
             {hostPressureIcon}
@@ -1952,6 +2123,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   return (
     <li
       data-thread-item={threadKey}
+      data-sidebar-insertion={props.insertionEdge}
       {...sortableRootProps}
       {...(fileDropHandlers ?? {})}
       // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows
@@ -1959,9 +2131,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
         sortable?.isDragging && "relative z-20",
+        lineageDepth > 0 && "relative",
+        props.insertionEdge !== undefined && "relative",
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
     >
+      <SidebarInsertionMarker
+        insertionEdge={props.insertionEdge}
+        insertionDepth={props.insertionDepth}
+      />
+      {lineageGuides}
       <ThreadHoverCardTrigger
         card={detailsTooltip}
         disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
@@ -1972,6 +2151,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             tabIndex={0}
             data-sidebar-row={threadKey}
             data-sidebar-parent={props.navigationParent}
+            data-sidebar-nesting-target={isNestingTarget || undefined}
+            aria-expanded={lineageExpanded ?? undefined}
             aria-label={accessibility.label}
             aria-current={accessibility.current}
             data-testid="sidebar-row-card"
@@ -2005,6 +2186,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {/* Clipped, so a crowded line cannot push the status slot and its hover controls out of
                 the card. */}
             <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+              {lineageToggle}
               {draftIndicator}
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the

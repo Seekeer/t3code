@@ -5,6 +5,8 @@ import {
   createSidebarCollisionDetection,
   createSidebarSortingStrategy,
   restrictBelowSidebarLabel,
+  sidebarInsertionEdge,
+  sidebarNestingTargetId,
 } from "./Sidebar.drag";
 import {
   resolveSidebarDropTarget,
@@ -99,6 +101,44 @@ describe("sidebar collision detection", () => {
       pointerCoordinates: null,
     } satisfies Parameters<CollisionDetection>[0];
   }
+
+  it("uses the hovered sibling even when the dragged branch's center reaches the shelf", () => {
+    const original = collisionArgs();
+    const target = original.collisionRect;
+    const rect = { ...target, height: target.height + 166, bottom: target.bottom + 166 };
+    const args = {
+      ...original,
+      collisionRect: rect,
+      pointerCoordinates: { x: 130, y: target.top + 41 },
+    };
+    expect(closestCenter(args)[0]?.id).not.toBe("blocked");
+    expect(createSidebarCollisionDetection(() => true, { preferPointer: true })(args)[0]?.id).toBe(
+      "blocked",
+    );
+  });
+
+  it("uses the center of the actual thread row for nesting and keeps its edge for sorting", () => {
+    const args = collisionArgs();
+    const id = sidebarNestingTargetId("blocked");
+    const target = args.collisionRect;
+    const container = args.droppableContainers.find((entry) => entry.id === "blocked")!;
+    const detector = createSidebarCollisionDetection(() => true, {
+      canNestUnder: (key) => key === "blocked",
+      explicitCardEdges: true,
+    });
+    const detectAt = (offset: number) =>
+      detector({
+        ...args,
+        pointerCoordinates: { x: 130, y: target.top + offset },
+        droppableContainers: [...args.droppableContainers, { ...container, id, key: id }],
+        droppableRects: new Map([...args.droppableRects, [id, target]]),
+      });
+    expect(detectAt(target.height * 0.16)[0]?.id).toBe(id);
+    expect(detectAt(target.height * 0.84)[0]?.id).toBe(id);
+    expect(sidebarInsertionEdge(detectAt(target.height * 0.14), "blocked")).toBe("before");
+    expect(sidebarInsertionEdge(detectAt(target.height * 0.86), "blocked")).toBe("after");
+    expect(sidebarInsertionEdge(detectAt(target.height + 2), "blocked")).toBe("after");
+  });
 
   it.each([
     [false, sidebarMarkerId("settled-header")],
@@ -432,6 +472,32 @@ describe("sidebar drag projection", () => {
     },
   );
 
+  it("reserves the measured branch height when dragging an expanded parent past another root", () => {
+    const items = [
+      pinnedHeader,
+      divider,
+      thread("root", "active"),
+      thread("peer", "active"),
+      settledHeader,
+    ];
+    const args = layout(items, "root", "peer");
+    // Root plus two children in one sortable rectangle.
+    args.rects[2]!.height += 166;
+    args.rects[2]!.bottom += 166;
+    for (const rect of args.rects.slice(3)) {
+      rect.top += 166;
+      rect.bottom += 166;
+    }
+    const strategy = createSidebarSortingStrategy({
+      items,
+      expandedGroups: new Set(["root"]),
+      settledOrder: [],
+      settledExpanded: true,
+    });
+    expect(strategy({ ...args, index: 3 })?.y).toBe(-249);
+    expect(strategy({ ...args, index: 4 })?.y).toBe(0);
+  });
+
   it("uses the canonical settled rank and the destination's slim height", () => {
     const items = [
       pinnedHeader,
@@ -510,7 +576,7 @@ describe("sidebar drag projection", () => {
     expect(result.get(sidebarMarkerId("settled-placeholder"))).toEqual({ ...stationary, y: -83 });
   });
 
-  it("previews a time-ordered inbox drop at its time slot, above the Working shelf", () => {
+  it("previews a drop at its chosen slot above the Working shelf", () => {
     const items = [
       pinnedHeader,
       thread("p", "pinned"),
@@ -524,10 +590,10 @@ describe("sidebar drag projection", () => {
     ];
     const input = { items, settledOrder: [], settledExpanded: false };
     expect(preview(input, "p", "a1").get("a2")?.y).toBe(0);
-    const byTime = preview({ ...input, activeOrder: ["a1", "a2", "p"] }, "p", "a1");
-    expect(byTime.get("a2")?.y).toBe(-83);
-    expect(byTime.get(sidebarMarkerId("working-header"))).toEqual(stationary);
-    expect(byTime.get("w")).toEqual(stationary);
+    const after = preview(input, "p", "a2");
+    expect(after.get("a2")?.y).toBe(-83);
+    expect(after.get(sidebarMarkerId("working-header"))).toEqual(stationary);
+    expect(after.get("w")).toEqual(stationary);
   });
 
   it("updates the projection when the target or measured geometry changes", () => {

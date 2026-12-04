@@ -8,6 +8,8 @@ export type ThreadActionMenuId =
   | "find"
   | "new-thread-on-branch"
   | "filter-by-project"
+  | "move-up"
+  | "move-to-root"
   | "turn-into-project"
   | "project-settings"
   | "pin"
@@ -102,6 +104,7 @@ export interface ThreadActionMenuState {
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
+  readonly canMoveUp?: boolean;
   /** False where no inline title editor is rendered, such as sidebar search results. */
   readonly canRename?: boolean;
   readonly branch: string | null;
@@ -190,6 +193,16 @@ export function buildThreadActionMenuItems(
             id: "new-thread-on-branch" as const,
             label: resolve(msg("New thread on {branch}", { branch: state.branch })),
             icon: "message-square-plus",
+          },
+        ]
+      : []),
+    ...(state.canMoveUp
+      ? [
+          { id: "move-up" as const, label: resolve(msg("Move up one level")), icon: "arrow-up" },
+          {
+            id: "move-to-root" as const,
+            label: resolve(msg("Move to root")),
+            icon: "arrow-up-to-line",
           },
         ]
       : []),

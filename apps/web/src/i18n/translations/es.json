@@ -4495,7 +4495,6 @@
   "991cc9fb37606c91": "(respuesta vacía)",
   "36e4b8d2db087296": "Bifurcar desde esta respuesta",
   "c92a0bab54261695": "Responder a esta respuesta",
-  "f6958f38dc87c712": "Bifurcar desde esta respuesta",
   "72f8e14b1246d224": "Responder a esta respuesta",
   "01d7728e893c281d": "Ir al mensaje: {text}",
   "e5428a0daffa236c": "Mensaje del usuario",
@@ -13320,5 +13319,11 @@
   "47d674b1232b75b5": "{count, plural, =1 {Se buscaron pull requests} other {Se buscaron pull requests {count} veces}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Se intentó buscar pull requests} other {Se intentó buscar pull requests {count} veces}}",
   "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Se buscaron pull requests} failed {No se pudieron buscar pull requests} declined {Se rechazó la búsqueda de pull requests} stopped {Se detuvo la búsqueda de pull requests} other {Buscando pull requests}}",
-  "72569eed6a7d4b81": "Hilo: editar nota"
+  "72569eed6a7d4b81": "Hilo: editar nota",
+  "2029224bdbbd45eb": "Ocultar conversaciones secundarias",
+  "0db270898d550146": "Mostrar conversaciones secundarias",
+  "0c271911b4353bd1": "No se pudo mover el hilo",
+  "419da5b91dbc3a6d": "Subir un nivel",
+  "b3b811fde7347666": "Mover a la raíz",
+  "8bf1449dc8aac708": "Crear un hilo raíz a partir de esta respuesta"
 }

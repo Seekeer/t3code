@@ -32,7 +32,7 @@ import {
   isThreadRouteSnapshotAuthoritative,
   resolveThreadRouteRenderState,
 } from "../../threadRoutes";
-import { useOpenThreadFamily } from "../ThreadRouteView";
+import { useOpenThreadFamily } from "../../state/lineageFamilies";
 import { useAtomCommand } from "../../state/use-atom-command";
 import ChatView from "../ChatView";
 import { Button } from "../ui/button";
@@ -78,7 +78,7 @@ export default function SideThreadPane(props: {
     shell === null ? parentRef.environmentId : null,
     shell === null ? threadId : null,
   );
-  useOpenThreadFamily(threadRef, bootstrapComplete && shell === null);
+  useOpenThreadFamily(threadRef, bootstrapComplete, shell?.lineage.rootThreadId ?? null);
   const renderState = resolveThreadRouteRenderState({
     bootstrapComplete,
     serverThreadExists: shell !== null,

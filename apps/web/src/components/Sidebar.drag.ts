@@ -1,11 +1,18 @@
-import { closestCenter, type CollisionDetection, type Modifier } from "@dnd-kit/core";
+import {
+  closestCenter,
+  pointerWithin,
+  type CollisionDetection,
+  type Modifier,
+} from "@dnd-kit/core";
 import { verticalListSortingStrategy, type SortingStrategy } from "@dnd-kit/sortable";
 import {
+  isSidebarMarkerId,
   resolveSidebarDropTarget,
   sidebarListItemId,
   sidebarMarkerId,
   type SidebarListItem,
   type SidebarListMarker,
+  type SidebarInsertionEdge,
   type SidebarSection,
 } from "./Sidebar.logic";
 
@@ -28,11 +35,32 @@ export function restrictBelowSidebarLabel(
   return transform.y < minimumY ? { ...transform, y: minimumY } : transform;
 }
 
+const nestingPrefix = "nest:";
+const CARD_EDGE_RATIO = 0.15;
+// Includes the inner row padding and the list's one-pixel gap.
+const CARD_GAP_PX = 3;
+export const sidebarNestingTargetId = (threadKey: string) => nestingPrefix + threadKey;
+export const sidebarNestingThreadKey = (id: string) =>
+  id.startsWith(nestingPrefix) ? id.slice(nestingPrefix.length) : null;
+
+export function sidebarInsertionEdge(
+  collisions: ReturnType<CollisionDetection> | null,
+  overId: string,
+): SidebarInsertionEdge | undefined {
+  const hit = collisions?.[0];
+  if (hit?.id !== overId) return undefined;
+  const edge = hit.data?.sidebarInsertionEdge;
+  return edge === "before" || edge === "after" ? edge : undefined;
+}
+
 export function createSidebarCollisionDetection(
-  isValidTarget: (id: string) => boolean,
+  isValidTarget: (id: string, edge?: SidebarInsertionEdge) => boolean,
   options: {
     items?: readonly SidebarListItem[];
     activationY?: number | null;
+    preferPointer?: boolean;
+    canNestUnder?: (key: string) => boolean;
+    explicitCardEdges?: boolean;
   } = {},
 ): CollisionDetection {
   const validity = new Map<string, boolean>();
@@ -40,8 +68,73 @@ export function createSidebarCollisionDetection(
   let previousPointerY = options.activationY;
   let boundarySection: "pinned" | "active" | undefined;
   return (args) => {
-    let collisions = closestCenter(args);
     const pointer = args.pointerCoordinates;
+    const sortingContainers: typeof args.droppableContainers = [];
+    let cardHit:
+      | {
+          container: (typeof args.droppableContainers)[number];
+          key: string;
+          edge: SidebarInsertionEdge | undefined;
+          distance: number;
+        }
+      | undefined;
+    for (const container of args.droppableContainers) {
+      const key = sidebarNestingThreadKey(String(container.id));
+      if (key === null) {
+        sortingContainers.push(container);
+        continue;
+      }
+      if (!options.explicitCardEdges) continue;
+      const rect = args.droppableRects.get(container.id);
+      if (!pointer || !rect) continue;
+      const inset = rect.height * CARD_EDGE_RATIO;
+      if (
+        pointer.x >= rect.left &&
+        pointer.x <= rect.right &&
+        pointer.y >= rect.top - CARD_GAP_PX &&
+        pointer.y <= rect.bottom + CARD_GAP_PX &&
+        rect.height > 0
+      ) {
+        const distance = Math.max(rect.top - pointer.y, pointer.y - rect.bottom, 0);
+        if (cardHit === undefined || distance < cardHit.distance) {
+          cardHit = {
+            container,
+            key,
+            distance,
+            edge:
+              pointer.y < rect.top + inset
+                ? "before"
+                : pointer.y > rect.bottom - inset
+                  ? "after"
+                  : undefined,
+          };
+        }
+      }
+    }
+    if (cardHit) {
+      const { key, edge, container } = cardHit;
+      if (edge === undefined) {
+        return options.canNestUnder?.(key)
+          ? [{ id: container.id, data: { droppableContainer: container, value: 0 } }]
+          : [];
+      }
+      const dropTarget = sortingContainers.find(({ id }) => id === key) ?? container;
+      return key !== args.active.id && isValidTarget(key, edge)
+        ? [
+            {
+              id: dropTarget.id,
+              data: { droppableContainer: dropTarget, value: 0, sidebarInsertionEdge: edge },
+            },
+          ]
+        : [];
+    }
+    const sortingArgs = { ...args, droppableContainers: sortingContainers };
+    let collisions = closestCenter(sortingArgs);
+    // A tall branch can put its center several rows away from the handle under the pointer.
+    if (options.preferPointer) {
+      const hit = pointerWithin(sortingArgs)[0];
+      if (hit) collisions = [hit, ...collisions.filter((collision) => collision.id !== hit.id)];
+    }
     const items = options.items;
     const source = items?.find((item) => item.kind === "thread" && item.key === args.active.id);
     const boundary = args.droppableContainers
@@ -79,6 +172,9 @@ export function createSidebarCollisionDetection(
       }
     }
     const nearest = collisions[0];
+    if (options.explicitCardEdges && nearest && !isSidebarMarkerId(String(nearest.id))) {
+      return [];
+    }
     if (!nearest || nearest.id === args.active.id) {
       return collisions;
     }
@@ -92,8 +188,8 @@ export function createSidebarCollisionDetection(
 export function createSidebarSortingStrategy(input: {
   items: readonly SidebarListItem[];
   enabled?: boolean;
+  expandedGroups?: Pick<ReadonlySet<string>, "has">;
   settledOrder: readonly string[];
-  activeOrder?: readonly string[];
   settledExpanded: boolean;
   settledVisibleCount?: number;
   routeThreadKey?: string | null;
@@ -132,9 +228,11 @@ export function createSidebarSortingStrategy(input: {
         }
         continue;
       }
-      if (item.section === "pinned" || item.section === "active" || item.section === "working")
-        cardHeight ??= rects[index]?.height;
-      else slimHeight ??= rects[index]?.height;
+      if (!input.expandedGroups?.has(item.key)) {
+        if (item.section === "pinned" || item.section === "active" || item.section === "working")
+          cardHeight ??= rects[index]?.height;
+        else slimHeight ??= rects[index]?.height;
+      }
       if (item.key !== active.key) groups[item.section].push(item);
     }
     const scale =
@@ -148,7 +246,7 @@ export function createSidebarSortingStrategy(input: {
         ? target.pinnedOrder
         : target.section === "settled"
           ? input.settledOrder
-          : (input.activeOrder ?? target.activeOrder);
+          : target.activeOrder;
     const ranks = new Map(order.map((key, index) => [key, index]));
     const rank = ranks.get(active.key) ?? Number.POSITIVE_INFINITY;
     const index = group.findIndex(
@@ -198,7 +296,8 @@ export function createSidebarSortingStrategy(input: {
         (item.section === "pinned" || item.section === "active" || item.section === "working")
           ? cardHeight
           : slimHeight;
-      const moved = item.kind === "thread" && item.key === active.key;
+      const moved =
+        item.kind === "thread" && item.key === active.key && !input.expandedGroups?.has(item.key);
       return item.kind === "marker" &&
         (item.marker === "pinned-header" || item.marker === "pinned-divider")
         ? labelHeight

@@ -32,6 +32,7 @@ import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useProjects, useServerConfigs, useQuietThreadShells } from "../state/entities";
+import * as entities from "../state/entities";
 import {
   useConnectedEnvironmentIds,
   useEnvironmentIdentities,
@@ -45,6 +46,7 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { useUiStateStore } from "../uiStateStore";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SidebarProvider, useSidebar } from "./ui/sidebar";
@@ -696,7 +698,352 @@ describe("sidebar selection menu", () => {
   });
 });
 
+describe("nested conversation branches", () => {
+  it.each(["before", "after", "nested", "child-insert", "child-reorder"] as const)(
+    "keeps the target in place and applies the %s drop shown by the cue",
+    async (drop) => {
+      using _drafts = isolateComposerDrafts();
+      using stack = new DisposableStack();
+      const style = document.createElement("style");
+      style.textContent = appCss;
+      document.head.append(style);
+      stack.defer(() => style.remove());
+      const previousSettings = getClientSettings();
+      stack.defer(() => __setClientSettingsForTests(previousSettings));
+      __setClientSettingsForTests({
+        ...DEFAULT_CLIENT_SETTINGS,
+        boringSidebarEnabled: false,
+        sidebarWorkingShelfEnabled: true,
+      });
+      const previousUi = useUiStateStore.getState();
+      stack.defer(() => useUiStateStore.setState(previousUi, true));
+
+      const owner = project("drag-nesting");
+      const parent = threadShell(owner.id, 1);
+      const childDrop = drop === "child-insert" || drop === "child-reorder";
+      const childLineage = {
+        parentThreadId: parent.id,
+        rootThreadId: parent.id,
+        relationshipToParent: "fork" as const,
+      };
+      const sourceShell = threadShell(owner.id, 0);
+      const source =
+        drop !== "nested" && drop !== "child-reorder"
+          ? sourceShell
+          : { ...sourceShell, lineage: childLineage };
+      const targetShell = threadShell(owner.id, 2);
+      const target = childDrop ? { ...targetShell, lineage: childLineage } : targetShell;
+      const next = { ...threadShell(owner.id, 3), lineage: childLineage };
+      const move = vi.fn().mockResolvedValue({ _tag: "Success" });
+      vi.mocked(useOrchestrationCommand).mockReturnValue(move);
+      using _configLoaded = vi
+        .spyOn(entities, "readEnvironmentServerConfigLoaded")
+        .mockReturnValue(true);
+      vi.mocked(readEnvironmentScope).mockReturnValue(true);
+      vi.mocked(useEnvironmentScope).mockReturnValue(true);
+      vi.mocked(useProjects).mockReturnValue([owner]);
+      vi.mocked(useQuietThreadShells).mockReturnValue(
+        childDrop ? [source, target, parent, next] : [source, target, parent],
+      );
+      vi.mocked(useConnectedEnvironmentIds).mockReturnValue([owner.environmentId]);
+      vi.mocked(useServerConfigs).mockReturnValue(
+        new Map([
+          [
+            owner.environmentId,
+            {
+              environment: {
+                capabilities: { sidebarThreadNesting: true, sidebarThreadChildReorder: true },
+              },
+            } as EnvironmentServerConfig,
+          ],
+        ]),
+      );
+      const sidebar = () => (
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      );
+      await using screen = await render(sidebar());
+      const row = (id: ThreadId) =>
+        screen.container.querySelector<HTMLElement>(`[data-sidebar-row="local:${id}"]`)!;
+      const pointer = (node: HTMLElement, type: string, clientY: number, buttons: number) => {
+        const bounds = node.getBoundingClientRect();
+        return act(() =>
+          node.dispatchEvent(
+            new PointerEvent(type, {
+              isPrimary: true,
+              pointerId: 1,
+              pointerType: "mouse",
+              bubbles: true,
+              clientX: bounds.left + bounds.width / 2,
+              clientY,
+              buttons,
+            }),
+          ),
+        );
+      };
+      const sourceBounds = row(source.id).getBoundingClientRect();
+      const sourceY = sourceBounds.top + sourceBounds.height / 2;
+      await pointer(row(source.id), "pointerdown", sourceY, 1);
+      await pointer(row(source.id), "pointermove", sourceY + 8, 1);
+      const targetBounds = row(target.id).getBoundingClientRect();
+      const targetY = targetBounds.top + targetBounds.height / 2;
+      const top = targetBounds.top + targetBounds.height * 0.1;
+      const bottom = targetBounds.bottom - targetBounds.height * 0.1;
+      const marker = () => screen.container.querySelector("[data-sidebar-insertion]");
+      if (childDrop) {
+        await pointer(row(target.id), "pointermove", bottom, 1);
+        const sharedMarker = marker();
+        expect(sharedMarker).toBe(row(next.id).closest("[data-sidebar-insertion]"));
+        expect(sharedMarker).not.toBeNull();
+        expect(row(target.id).dataset.sidebarNestingTarget).toBeUndefined();
+        const nextBounds = row(next.id).getBoundingClientRect();
+        const nextTop = nextBounds.top + nextBounds.height * 0.1;
+        await pointer(row(next.id), "pointermove", nextTop, 1);
+        expect(marker()).toBe(sharedMarker);
+        await pointer(row(next.id), "pointerup", nextTop, 0);
+        await act(() => row(next.id).click());
+        await vi.waitFor(() =>
+          expect(move).toHaveBeenCalledExactlyOnceWith({
+            environmentId: source.environmentId,
+            input: {
+              threadId: source.id,
+              moveUnderSidebarThread: parent.id,
+              sidebarChildOrderKey: expect.any(String),
+            },
+          }),
+        );
+        const orderKey = move.mock.lastCall![0].input.sidebarChildOrderKey;
+        vi.mocked(useQuietThreadShells).mockReturnValue([
+          {
+            ...source,
+            lineage: {
+              ...source.lineage,
+              sidebarPlacement: { parentThreadId: parent.id, orderKey },
+            },
+          },
+          target,
+          parent,
+          next,
+        ]);
+        await screen.rerender(sidebar());
+        expect(
+          [...screen.container.querySelectorAll<HTMLElement>("[data-thread-item]")].map(
+            ({ dataset }) => dataset.threadItem,
+          ),
+        ).toEqual([parent, target, source, next].map(({ id }) => `local:${id}`));
+        return;
+      }
+      if (drop !== "nested") {
+        const previous = row(parent.id);
+        const previousRect = previous.getBoundingClientRect();
+        await pointer(previous, "pointermove", previousRect.bottom - previousRect.height * 0.1, 1);
+        const sharedMarker = marker();
+        await pointer(row(target.id), "pointermove", top, 1);
+        expect(marker()).toBe(sharedMarker);
+        expect(
+          row(target.id)
+            .closest("[data-sidebar-insertion]")
+            ?.getAttribute("data-sidebar-insertion"),
+        ).toBe("before");
+        await pointer(row(target.id), "pointermove", bottom, 1);
+        expect(
+          row(target.id)
+            .closest("[data-sidebar-insertion]")
+            ?.getAttribute("data-sidebar-insertion"),
+        ).toBe("after");
+      }
+      await pointer(row(target.id), "pointermove", targetY, 1);
+      expect(row(target.id).getBoundingClientRect().top).toBeCloseTo(targetBounds.top, 0);
+      expect(row(target.id).closest("[data-sidebar-insertion]")).toBeNull();
+      expect(row(target.id).dataset.sidebarNestingTarget).toBe("true");
+      const dropY = drop === "before" ? top : drop === "after" ? bottom : targetY;
+      await pointer(row(target.id), "pointermove", dropY, 1);
+      await pointer(row(target.id), "pointerup", dropY, 0);
+      // Synthetic pointer events do not produce the click that ends drag click suppression.
+      await act(() => row(target.id).click());
+      if (drop !== "nested") {
+        await vi.waitFor(() =>
+          expect(move).toHaveBeenCalledWith({
+            environmentId: source.environmentId,
+            input: { threadId: source.id, orderKey: expect.any(String) },
+          }),
+        );
+        expect(row(source.id).dataset.sidebarParent).toBeUndefined();
+        const order = () =>
+          [...screen.container.querySelectorAll<HTMLElement>("[data-thread-item]")].map(
+            ({ dataset }) => dataset.threadItem,
+          );
+        const expected =
+          drop === "before"
+            ? [`local:${parent.id}`, `local:${source.id}`, `local:${target.id}`]
+            : [`local:${parent.id}`, `local:${target.id}`, `local:${source.id}`];
+        expect(order()).toEqual(expected);
+        const keys = new Map(
+          move.mock.calls.map(([{ input }]) => [input.threadId, input.orderKey]),
+        );
+        vi.mocked(useQuietThreadShells).mockReturnValue(
+          [source, target, parent].map((thread) => ({
+            ...thread,
+            activeOrderKey: keys.get(thread.id) ?? null,
+          })),
+        );
+        await screen.rerender(sidebar());
+        expect(order()).toEqual(expected);
+        return;
+      }
+      await vi.waitFor(() =>
+        expect(move).toHaveBeenCalledWith({
+          environmentId: source.environmentId,
+          input: { threadId: source.id, moveUnderSidebarThread: target.id },
+        }),
+      );
+
+      vi.mocked(useQuietThreadShells).mockReturnValue([
+        {
+          ...source,
+          lineage: { ...source.lineage, sidebarPlacement: { parentThreadId: target.id } },
+        },
+        target,
+        parent,
+      ]);
+      await screen.rerender(sidebar());
+      expect(row(source.id).dataset.sidebarParent).toBe(`local:${target.id}`);
+    },
+  );
+
+  it.each([
+    { relationship: "fork", state: "snoozed", action: "unsnooze" },
+    { relationship: "subagent", state: "snoozed", action: "unsnooze" },
+    { relationship: "subagent", state: "settled", action: "unsettle" },
+  ] as const)("expands a $state $relationship and offers $action in its menu", async (scenario) => {
+    using _drafts = isolateComposerDrafts();
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: false });
+    const previousUi = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(previousUi, true));
+    const activeProject = project("nested");
+    const root = { ...threadShell(activeProject.id, 0), snoozedUntil: "2099-01-01T00:00:00.000Z" };
+    const child = {
+      ...threadShell(activeProject.id, 1),
+      snoozedUntil: scenario.state === "snoozed" ? root.snoozedUntil : null,
+      settledOverride: scenario.state === "settled" ? ("settled" as const) : null,
+      lineage: {
+        rootThreadId: root.id,
+        parentThreadId: root.id,
+        relationshipToParent: scenario.relationship,
+      },
+    };
+    useUiStateStore.getState().setThreadLineageExpanded(`${root.environmentId}:${root.id}`, false);
+    const threadRef = scopeThreadRef(root.environmentId, root.id);
+    const show = vi.fn().mockResolvedValue(null);
+    vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([root, child]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          root.environmentId,
+          {
+            shellThreadFamilies: false,
+            environment: { capabilities: {} },
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: null,
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn(),
+      routeDraftId: null,
+      routeThreadRef: threadRef,
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/local/thread-0" },
+    );
+    const shelf = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="shelf:snoozed"]',
+    )!;
+    if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
+    const parent = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="local:thread-0"]',
+    )!;
+    parent.focus();
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+    const childRow = screen.getByText("Thread 1").first();
+    await expect.element(childRow).toBeInTheDocument();
+    expect(document.activeElement?.getAttribute("data-sidebar-row")).toBe("local:thread-1");
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await vi.waitFor(() => expect(show).toHaveBeenCalled());
+    expect(JSON.stringify(show.mock.lastCall)).toContain(`"id":"${scenario.action}"`);
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+    await expect.element(childRow).not.toBeInTheDocument();
+  });
+});
+
 describe("sidebar settled pagination", () => {
+  it("pages a settled family as one root when ten newer forks would fill the page", async () => {
+    using _drafts = isolateComposerDrafts();
+    using stack = new DisposableStack();
+    const previousUi = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(previousUi, true));
+    const owner = project("branch-page");
+    const root = makeThreadFixture({
+      environmentId: owner.environmentId,
+      projectId: owner.id,
+      id: ThreadId.make("old-root"),
+      title: "Older parent",
+      settledOverride: "settled",
+      settledAt: "2026-01-01T00:00:00.000Z",
+    });
+    const children = Array.from({ length: 10 }, (_, i) => ({
+      ...root,
+      id: ThreadId.make("new-fork-" + i),
+      title: "Newer fork " + i,
+      settledAt: "2026-01-02T00:00:00.000Z",
+      lineage: {
+        parentThreadId: root.id,
+        rootThreadId: root.id,
+        relationshipToParent: "fork" as const,
+      },
+    }));
+    useUiStateStore.getState().setThreadLineageExpanded(owner.environmentId + ":" + root.id, false);
+    vi.mocked(useProjects).mockReturnValue([owner]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([root, ...children]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [owner.environmentId, { environment: { capabilities: {} } } as EnvironmentServerConfig],
+      ]),
+    );
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const shelf = screen.getByTestId("sidebar-settled-shelf-toggle").element() as HTMLElement;
+    if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
+    expect(shelf.textContent).toContain("1");
+    await expect.element(screen.getByText("Older parent").first()).toBeInTheDocument();
+    expect(screen.container.querySelectorAll("[data-thread-item]")).toHaveLength(1);
+    await act(() =>
+      (
+        screen.getByRole("button", { name: "Show child threads" }).element() as HTMLButtonElement
+      ).click(),
+    );
+    await expect.element(screen.getByText("Newer fork 9").first()).toBeInTheDocument();
+    expect(screen.container.querySelectorAll("[data-thread-item]")).toHaveLength(11);
+  });
+
   it("keeps the viewport in place when showing more settled threads", async () => {
     using _drafts = isolateComposerDrafts();
     using stack = new DisposableStack();
@@ -752,6 +1099,7 @@ describe("sidebar settled pagination", () => {
           {
             scratchWorkspaceRoot: null,
             shellThreadFamilies: false,
+            environment: { capabilities: {} },
           } as unknown as EnvironmentServerConfig,
         ],
       ]),

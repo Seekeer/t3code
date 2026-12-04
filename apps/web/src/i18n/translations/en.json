@@ -4497,7 +4497,6 @@
   "991cc9fb37606c91": "(empty response)",
   "36e4b8d2db087296": "Fork from this response",
   "c92a0bab54261695": "Reply to this response",
-  "f6958f38dc87c712": "Fork from this response",
   "72f8e14b1246d224": "Reply to this response",
   "01d7728e893c281d": "Jump to message: {text}",
   "e5428a0daffa236c": "User message",
@@ -13333,5 +13332,11 @@
   "47d674b1232b75b5": "{count, plural, =1 {Searched pull requests} other {Searched pull requests {count} times}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Tried to search pull requests} other {Tried to search pull requests {count} times}}",
   "f0dd2a6ab5be5bf0": "{status, select, inProgress {Searching pull requests} completed {Searched pull requests} failed {Failed to search pull requests} declined {Declined to search pull requests} stopped {Stopped searching pull requests} other {Searching pull requests}}",
-  "72569eed6a7d4b81": "Thread: Edit Note"
+  "72569eed6a7d4b81": "Thread: Edit Note",
+  "2029224bdbbd45eb": "Hide child threads",
+  "0db270898d550146": "Show child threads",
+  "0c271911b4353bd1": "Could not move thread",
+  "419da5b91dbc3a6d": "Move up one level",
+  "b3b811fde7347666": "Move to root",
+  "8bf1449dc8aac708": "Fork into a new root thread"
 }
