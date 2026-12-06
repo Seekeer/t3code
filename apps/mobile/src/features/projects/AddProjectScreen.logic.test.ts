@@ -1,12 +1,9 @@
+import { resolveAddProjectEnvironment } from "@t3tools/client-runtime/operations/projects";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  chooserDraftKey,
-  resolveAddProjectEnvironment,
-  resolveProjectFolderReLinkSeed,
-} from "./AddProjectScreen.logic";
+import { chooserDraftKey, resolveProjectFolderReLinkSeed } from "./AddProjectScreen.logic";
 import { newTaskFlowKey } from "../threads/new-task-flow-state";
 
 const ENVIRONMENT_A = EnvironmentId.make("environment-a");
