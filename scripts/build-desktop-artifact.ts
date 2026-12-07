@@ -1064,9 +1064,9 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
   ];
 }
 
-// The fork's Windows x64 installer has 114 payload files. Allow a few more for
-// server compile cache variation and optional WSL resources.
-export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 120;
+// The fork builds on Windows x64, so its payload holds the server compile cache, one file per
+// loaded server chunk. Upstream's December sync brought it to 141 files.
+export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 150;
 export const WINDOWS_SERVER_RESOURCE_SOURCE_DIR = "apps/desktop/prod-resources/windows-server";
 export const WINDOWS_SERVER_EXTRA_RESOURCES = [
   {
