@@ -1164,11 +1164,7 @@ describe("nested conversation branches", () => {
     },
   );
 
-  it.each([
-    { relationship: "fork", state: "snoozed", action: "unsnooze" },
-    { relationship: "subagent", state: "snoozed", action: "unsnooze" },
-    { relationship: "subagent", state: "settled", action: "unsettle" },
-  ] as const)("expands a $state $relationship and offers $action in its menu", async (scenario) => {
+  it("expands a snoozed fork and offers unsnooze in its menu", async () => {
     using _drafts = isolateComposerDrafts();
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
@@ -1180,12 +1176,11 @@ describe("nested conversation branches", () => {
     const root = { ...threadShell(activeProject.id, 0), snoozedUntil: "2099-01-01T00:00:00.000Z" };
     const child = {
       ...threadShell(activeProject.id, 1),
-      snoozedUntil: scenario.state === "snoozed" ? root.snoozedUntil : null,
-      settledOverride: scenario.state === "settled" ? ("settled" as const) : null,
+      snoozedUntil: root.snoozedUntil,
       lineage: {
         rootThreadId: root.id,
         parentThreadId: root.id,
-        relationshipToParent: scenario.relationship,
+        relationshipToParent: "fork" as const,
       },
     };
     useUiStateStore.getState().setThreadLineageExpanded(`${root.environmentId}:${root.id}`, false);
@@ -1237,9 +1232,63 @@ describe("nested conversation branches", () => {
     expect(document.activeElement?.getAttribute("data-sidebar-row")).toBe("local:thread-1");
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
     await vi.waitFor(() => expect(show).toHaveBeenCalled());
-    expect(JSON.stringify(show.mock.lastCall)).toContain(`"id":"${scenario.action}"`);
+    expect(JSON.stringify(show.mock.lastCall)).toContain(`"id":"unsnooze"`);
     await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
     await expect.element(childRow).not.toBeInTheDocument();
+  });
+
+  it("nests a fork under its parent and gives a subagent the agent launched no row", async () => {
+    using _drafts = isolateComposerDrafts();
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: false });
+    const previousUi = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(previousUi, true));
+    const owner = project("agent-subagents");
+    const parent = threadShell(owner.id, 0);
+    const childOf = (index: number, relationshipToParent: "fork" | "subagent") => ({
+      ...threadShell(owner.id, index),
+      lineage: { rootThreadId: parent.id, parentThreadId: parent.id, relationshipToParent },
+    });
+    const fork = childOf(1, "fork");
+    const subagent = childOf(2, "subagent");
+    const threadRef = scopeThreadRef(parent.environmentId, parent.id);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useProjects).mockReturnValue([owner]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([parent, fork, subagent]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          parent.environmentId,
+          {
+            shellThreadFamilies: false,
+            environment: { capabilities: {} },
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: null,
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn(),
+      routeDraftId: null,
+      routeThreadRef: threadRef,
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/local/thread-0" },
+    );
+    const row = (id: ThreadId) =>
+      screen.container.querySelector<HTMLElement>(`[data-sidebar-row="local:${id}"]`);
+    await vi.waitFor(() => expect(row(fork.id)?.dataset.sidebarParent).toBe(`local:${parent.id}`));
+    expect(row(subagent.id)).toBeNull();
   });
 });
 

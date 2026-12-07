@@ -27,6 +27,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { defaultAnimateLayoutChanges, type AnimateLayoutChanges } from "@dnd-kit/sortable";
 import {
+  isSidebarListedLineage,
   type ContextMenuItem,
   type EnvironmentId,
   type ResolvedKeybindingsConfig,
@@ -585,8 +586,8 @@ export async function deleteSelectedThreadEntries<
 }
 
 /**
- * Threads that may have a sidebar row: the visible ones, plus subagents, which render only
- * nested under a listed ancestor. Side chats stay in their parent's pane.
+ * Threads that may have a sidebar row: the visible ones and forks, which may nest under a listed
+ * ancestor. Subagents an agent launched stay in their parent's view unless a person placed them.
  */
 export function filterSidebarRowCandidates<
   T extends Pick<SidebarThreadSummary, "archivedAt" | "environmentId" | "id" | "lineage"> & {
@@ -603,8 +604,7 @@ export function filterSidebarRowCandidates<
   const candidates = threads.filter(
     (thread) =>
       thread.archivedAt === null &&
-      thread.lineage.sideChat !== true &&
-      thread.lineage.workflowStep !== true &&
+      isSidebarListedLineage(thread.lineage) &&
       !delegatedUnderParent.has(
         threadEntityKey({ environmentId: thread.environmentId, threadId: thread.id }),
       ) &&

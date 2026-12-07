@@ -14,6 +14,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   isListedThreadLineage,
+  isSidebarListedLineage,
   sidebarParentThreadId,
   isLiveSubagentShell,
   isOlderSettledThreadShell,
@@ -440,7 +441,10 @@ function trimShellSnapshot(
   };
 }
 
-/** Parents with a subagent or fork child among `rows` that `kept` leaves out. */
+/**
+ * Parents with a child among `rows` that `kept` leaves out and the sidebar would nest: a fork or a
+ * placed subagent. Subagents an agent launched have no sidebar row, so they open no parent.
+ */
 function omittedChildParents(
   rows: ReadonlyArray<ShellTrimRow>,
   kept: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id">>,
@@ -449,7 +453,7 @@ function omittedChildParents(
   const byId = new Map(rows.map((row) => [row.id, row]));
   const parentIds = new Set<ThreadId>();
   for (const row of rows) {
-    if (keptIds.has(row.id) || row.lineage.sideChat || row.lineage.workflowStep) continue;
+    if (keptIds.has(row.id) || !isSidebarListedLineage(row.lineage)) continue;
     let parentId = sidebarParentThreadId(row.lineage);
     const visited = new Set([row.id]);
     while (parentId !== null && !visited.has(parentId)) {
@@ -467,7 +471,7 @@ function omittedChildParents(
         break;
       }
       if (parent.projectId !== row.projectId) break;
-      if (!parent.lineage.sideChat && !parent.lineage.workflowStep) {
+      if (isSidebarListedLineage(parent.lineage)) {
         parentIds.add(parent.id);
         break;
       }

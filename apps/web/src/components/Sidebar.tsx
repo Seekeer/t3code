@@ -695,20 +695,6 @@ function useSidebarThreads(input: {
   });
   const settledThreadKeys = new Set(settledThreads.map(threadShellKey));
   const snoozedThreadKeys = new Set(partition.snoozedThreads.map(threadShellKey));
-  // Subagents have tree rows but do not participate in the top-level partition.
-  for (const thread of lineageCandidates) {
-    if (
-      thread.lineage.relationshipToParent !== "subagent" ||
-      thread.lineage.sidebarPlacement !== undefined ||
-      !serverConfigs.has(thread.environmentId)
-    )
-      continue;
-    if (effectiveSnoozed(thread, { now: partition.snoozeNow })) {
-      snoozedThreadKeys.add(threadShellKey(thread));
-    } else if (thread.settledOverride === "settled") {
-      settledThreadKeys.add(threadShellKey(thread));
-    }
-  }
   const orderedThreads = lineageRows.map((row) => row.thread);
   const lineageRowByKey = new Map(lineageRows.map((row) => [row.key, row] as const));
   const nestedRowsByTopKey = new Map<string, SidebarLineageRow<EnvironmentThreadShell>[]>();

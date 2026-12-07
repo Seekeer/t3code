@@ -1625,14 +1625,8 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
         "nested-root",
       ],
     );
-    // A linked environment's clients nest its task under its parent, so that parent stays: an
-    // older settled thread or an idle subagent.
-    assert.deepEqual(withoutChildren?.omittedChildParentIds, [
-      ThreadId.make("parent"),
-      ThreadId.make("visible-grandparent"),
-      ThreadId.make("nested-root"),
-      ThreadId.make("nested-middle"),
-    ]);
+    // Subagents an agent launched have no sidebar row, so leaving them out opens no parent.
+    assert.deepEqual(withoutChildren?.omittedChildParentIds, []);
     const withoutOld = yield* firstSnapshot({ omitIdleSubagents: true, omitOlderSettled: true });
     assert.deepEqual(
       withoutOld?.threads.map((thread) => thread.id),
@@ -1653,13 +1647,8 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
         "nested-root",
       ],
     );
-    assert.deepEqual(withoutOld?.omittedChildParentIds, [
-      ThreadId.make("parent"),
-      ThreadId.make("recent-0"),
-      ThreadId.make("visible-grandparent"),
-      ThreadId.make("nested-root"),
-      ThreadId.make("nested-middle"),
-    ]);
+    // The older settled fork still opens its parent.
+    assert.deepEqual(withoutOld?.omittedChildParentIds, [ThreadId.make("recent-0")]);
     assert.deepEqual(withoutOld?.olderSettled?.counts, [
       { projectId: ProjectId.make("project"), count: 6 },
     ]);

@@ -489,7 +489,7 @@ describe("filterSidebarRowCandidates", () => {
       lineage: {
         ...root.lineage,
         parentThreadId: root.id,
-        relationshipToParent: "subagent" as const,
+        relationshipToParent: "fork" as const,
       },
       source: { ...root.source, tags: ["ui"] },
     };
@@ -512,6 +512,27 @@ describe("filterSidebarRowCandidates", () => {
         new Set([threadKey({ environmentId: child.environmentId, threadId: child.id })]),
       ),
     ).toEqual([]);
+  });
+
+  it("leaves out subagents an agent launched but keeps ones a person placed", () => {
+    const root = makeThreadFixture();
+    const subagent = {
+      ...root,
+      id: ThreadId.make("subagent"),
+      lineage: {
+        ...root.lineage,
+        parentThreadId: root.id,
+        relationshipToParent: "subagent" as const,
+      },
+    };
+    const placed = {
+      ...subagent,
+      id: ThreadId.make("placed"),
+      lineage: { ...subagent.lineage, sidebarPlacement: { parentThreadId: root.id } },
+    };
+    expect(
+      filterSidebarRowCandidates([root, subagent, placed], null, new Set()).map((t) => t.id),
+    ).toEqual([root.id, "placed"]);
   });
 });
 
