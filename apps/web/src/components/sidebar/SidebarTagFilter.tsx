@@ -25,7 +25,7 @@ interface TagFilterItem {
 // Tags are never empty, so the empty string cannot name one.
 const ALL_TAGS_VALUE = "";
 
-export function ScopeRowIcon(props: { isSelected: boolean; children: ReactNode }) {
+function ScopeRowIcon(props: { isSelected: boolean; children: ReactNode }) {
   return (
     <span className="relative flex shrink-0">
       {props.children}
