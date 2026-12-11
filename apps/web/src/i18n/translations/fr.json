@@ -23177,5 +23177,9 @@
   "b04d07a7e53f477b": "Le modèle OpenRouter qui transcrit votre dictée.",
   "e7099a2abf7a2773": "tts synthèse vocale parler lecture à voix haute voix lecture Grok OpenRouter ElevenLabs",
   "9cbfb8fc9be6b579": ["Suivi des demandes de fusion ", ["references"]],
-  "8aa9ad39cfb09049": "Le relais limite les mises à jour d'activité de l'agent provenant de cet environnement."
+  "8aa9ad39cfb09049": "Le relais limite les mises à jour d'activité de l'agent provenant de cet environnement.",
+  "fb3a186ff945c604": "Retirer de la barre latérale",
+  "a24c92caaaae9b67": "Faire une sous-session",
+  "d31188f5e749e1e0": "Impossible d’en faire une sous-session",
+  "51486a2036b42517": "Impossible de retirer de la barre latérale"
 }

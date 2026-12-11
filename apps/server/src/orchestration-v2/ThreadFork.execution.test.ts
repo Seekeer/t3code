@@ -505,6 +505,17 @@ it.effect.each(forkCases)(
             ?.parentThreadId,
           grandparentThreadId,
         );
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("hide-fork"),
+          threadId: targetThreadId,
+          hideFromSidebar: true,
+        });
+        assert.deepEqual(
+          (yield* orchestrator.getThreadShell(targetThreadId))?.lineage.sidebarPlacement,
+          { parentThreadId: grandparentThreadId, hidden: true },
+        );
+        // A move brings it back, so the root placement below carries no hidden flag.
         yield* move(null);
       }
       const shell = yield* orchestrator.getThreadShell(targetThreadId);

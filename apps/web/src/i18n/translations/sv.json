@@ -22915,5 +22915,9 @@
   "b04d07a7e53f477b": "OpenRouter-modellen som transkriberar din diktering.",
   "e7099a2abf7a2773": "tts text till tal uppläsning läs upp röst uppspelning Grok OpenRouter ElevenLabs",
   "9cbfb8fc9be6b579": ["Bevakar pull requests ", ["references"]],
-  "8aa9ad39cfb09049": "Reläet begränsar uppdateringar av agentaktivitet från den här miljön."
+  "8aa9ad39cfb09049": "Reläet begränsar uppdateringar av agentaktivitet från den här miljön.",
+  "fb3a186ff945c604": "Ta bort från sidofältet",
+  "a24c92caaaae9b67": "Gör till undersession",
+  "d31188f5e749e1e0": "Det gick inte att göra till undersession",
+  "51486a2036b42517": "Det gick inte att ta bort från sidofältet"
 }

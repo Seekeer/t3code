@@ -71,6 +71,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   AuthOrchestrationOperateScope,
+  isSidebarPlacedLineage,
   type ContextMenuSource,
   type ScopedThreadRef,
   type ThreadId,
@@ -591,7 +592,7 @@ function useSidebarThreads(input: {
   const listedSettledThreads = settledRoots.filter(
     (thread) =>
       (thread.lineage.relationshipToParent === "subagent" &&
-        thread.lineage.sidebarPlacement !== undefined) ||
+        isSidebarPlacedLineage(thread.lineage)) ||
       olderSettledShelf.isListed(thread),
   );
   useOlderSettledShelfGrowth(olderSettledShelf, listedSettledThreads);
@@ -1109,7 +1110,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     environmentId: EnvironmentId,
     input: Pick<
       Parameters<typeof updateThreadMetadata>[0]["input"],
-      "threadId" | "moveToSidebarAncestor" | "moveUnderSidebarThread" | "sidebarChildOrderKey"
+      | "threadId"
+      | "moveToSidebarAncestor"
+      | "moveUnderSidebarThread"
+      | "sidebarChildOrderKey"
+      | "hideFromSidebar"
     >,
   ) => {
     const result = await updateThreadMetadata({ environmentId, input });
@@ -3259,6 +3264,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 parentRow !== undefined &&
                 serverConfigs.get(thread.environmentId)?.environment.capabilities
                   .sidebarThreadPlacement === true,
+              canRemoveFromSidebar:
+                thread.lineage.parentThreadId !== null &&
+                serverConfigs.get(thread.environmentId)?.environment.capabilities
+                  .sidebarThreadHiding === true,
               canRename: !fromSearch,
               supports: {
                 settlement: configLoaded,
@@ -3318,6 +3327,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             });
             return;
           }
+          case "remove-from-sidebar":
+            await moveSidebarThread(threadRef.environmentId, {
+              threadId: thread.id,
+              hideFromSidebar: true,
+            });
+            return;
           case "new-tag":
             openTagThreadPalette(threadRef);
             return;

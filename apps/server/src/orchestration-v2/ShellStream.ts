@@ -15,6 +15,7 @@ import type {
 import {
   isListedThreadLineage,
   isSidebarListedLineage,
+  isSidebarPlacedLineage,
   sidebarParentThreadId,
   isLiveSubagentShell,
   isOlderSettledThreadShell,
@@ -278,7 +279,11 @@ function explicitSidebarBranchIds(rows: ReadonlyArray<ShellTrimRow>): ReadonlySe
   const kept = new Set<ThreadId>();
   let byId: ReadonlyMap<ThreadId, ShellTrimRow> | undefined;
   for (const row of rows) {
-    if (row.lineage.sidebarPlacement?.parentThreadId == null) continue;
+    if (
+      row.lineage.sidebarPlacement?.parentThreadId == null ||
+      !isSidebarPlacedLineage(row.lineage)
+    )
+      continue;
     byId ??= new Map(rows.map((entry) => [entry.id, entry]));
     let current: ShellTrimRow | undefined = row;
     while (current?.projectId === row.projectId && !kept.has(current.id)) {
@@ -333,7 +338,7 @@ function omitIdleSubagentShellsWith(
     (thread) =>
       isLiveSubagentShell(thread) ||
       facts.remoteTaskParentIds.has(thread.id) ||
-      thread.lineage.sidebarPlacement !== undefined ||
+      isSidebarPlacedLineage(thread.lineage) ||
       facts.explicitSidebarBranchIds.has(thread.id),
   );
   return threads.filter(
@@ -496,7 +501,7 @@ function shellSubscriberThreadIds(
       !options.omitIdleSubagents ||
       entry.mayBeLive ||
       entry.hasRemoteTasks ||
-      entry.lineage.sidebarPlacement !== undefined ||
+      isSidebarPlacedLineage(entry.lineage) ||
       facts.explicitSidebarBranchIds.has(entry.id),
   );
   const ancestorIds = hiddenChildAncestorIds(

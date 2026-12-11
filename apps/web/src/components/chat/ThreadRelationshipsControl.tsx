@@ -30,8 +30,10 @@ import {
   resolveLatestMergeBackRun,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import {
+  AuthOrchestrationOperateScope,
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
+  isSidebarListedLineage,
   NodeId,
   type EnvironmentId,
   type OrchestrationV2DelegatedFrom,
@@ -89,7 +91,13 @@ import { useEnvironmentQuery } from "../../state/query";
 import { AgentElapsed } from "./AgentElapsed";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { ThreadLineageWorkflowRow } from "./ThreadLineageWorkflowRow";
-import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
+import {
+  threadRowActionsContextMenu,
+  useSideThreadTrigger,
+  type ThreadRowMenuAction,
+} from "../../hooks/useSideThreadTrigger";
+import { useEnvironmentScope } from "../../state/session";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
 
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -579,6 +587,12 @@ export function ThreadRelationshipsPanel(props: {
   const stopSession = useAtomCommand(threadEnvironment.stopSession);
   const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn);
   const stopWorkflowCommand = useAtomCommand(orchestrationEnvironment.stopWorkflow);
+  const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
+    reportFailure: false,
+  });
+  const canOperate = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
+  const capabilities = useAtomValue(serverEnvironment.configValueAtom(props.environmentId))
+    ?.environment.capabilities;
   const canOperateWorkflow = useAtomValue(
     orchestrationEnvironment.stopWorkflow.permissionAtom(props.environmentId),
   );
@@ -869,6 +883,62 @@ export function ThreadRelationshipsPanel(props: {
     }
   };
 
+  const setInSidebar = async (threadId: ThreadId, inSidebar: boolean) => {
+    const result = await updateThreadMetadata({
+      environmentId: props.environmentId,
+      input: inSidebar
+        ? { threadId, moveUnderSidebarThread: props.threadId }
+        : { threadId, hideFromSidebar: true },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: inSidebar ? gt`Could not make a subsession` : gt`Could not remove from sidebar`,
+      });
+    }
+  };
+
+  /** A fork or subagent of this thread joins or leaves the sidebar under it. */
+  const sidebarActions = (
+    threadId: ThreadId,
+    edge: ThreadRelationshipEdge,
+    child: OrchestrationV2ThreadShell | null,
+  ): ReadonlyArray<ThreadRowMenuAction> => {
+    if (
+      !canOperate ||
+      isParentThreadRelationship(edge, props.threadId) ||
+      (edge.kind !== "fork" && edge.kind !== "subagent") ||
+      child?.lineage.sideChat === true ||
+      child?.lineage.workflowStep === true ||
+      (child !== null &&
+        (child.archivedAt !== null || child.projectId !== currentThread?.projectId))
+    ) {
+      return [];
+    }
+    // An omitted idle subagent was never placed: placed ones stay in the shell.
+    const listed = child !== null && isSidebarListedLineage(child.lineage);
+    if (listed) {
+      return capabilities?.sidebarThreadHiding === true
+        ? [
+            {
+              id: "remove-from-sidebar",
+              label: gt`Remove from sidebar`,
+              run: () => void setInSidebar(threadId, false),
+            },
+          ]
+        : [];
+    }
+    return capabilities?.sidebarThreadPlacement === true
+      ? [
+          {
+            id: "make-subsession",
+            label: gt`Make a subsession`,
+            run: () => void setInSidebar(threadId, true),
+          },
+        ]
+      : [];
+  };
+
   const stopWorkflow = async (subagentId: string) => {
     if (stoppingId !== null) return;
     setStoppingId(subagentId);
@@ -955,10 +1025,11 @@ export function ThreadRelationshipsPanel(props: {
     const project = projects.find((project) => project.id === childThread?.projectId);
     const isSideChat = node?.thread?.lineage.sideChat === true && !isParent;
     const hint = relationshipHint(edge, props.threadId, isSideChat, m);
+    const rowActions = sidebarActions(threadId, edge, childThread);
     const openProps =
       isSideChat || (isSubagent && !isParent)
-        ? trigger((intent) => openSideThreadRow(threadId, intent))
-        : { onClick: () => openThread(threadId) };
+        ? trigger((intent) => openSideThreadRow(threadId, intent), { actions: rowActions })
+        : { onClick: () => openThread(threadId), ...threadRowActionsContextMenu(rowActions) };
     const RelationshipPopup = agent ? ThreadHoverCardPopup : TooltipPopup;
     const relationshipTooltip = agent ? (
       <LineageSubagentTooltip

@@ -14,6 +14,7 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 ## Follow and manage subagents
 
 - **Inspect**: Click a subagent card in the conversation or open **Agents** in the thread to view its timeline.
+- **Subsessions**: When you ask for work in its own subsession, the subagent appears under the parent thread in the sidebar. Subagents an agent starts on its own stay under **Lineage** in the parent's thread details; right-click one there and choose **Make a subsession** to list it in the sidebar, or **Remove from sidebar** to take it out.
 - **Side panel vs. main view**: On web and desktop, subagents open as a tab in the right panel by default (`Cmd`/`Ctrl`-click or middle-click opens in the main view). Change the default in **Settings → Chat → Open subagents and side chats in**.
 - **Stopping & archiving**: Pressing **Stop** on a parent thread also stops its delegated subagents. Wait for or cancel active delegated tasks before archiving the parent thread.
 - **Permissions**: A delegated subagent can never exceed its parent thread's [permission mode](./permission-modes.md).

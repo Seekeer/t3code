@@ -201,6 +201,10 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
     }),
   ),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
+  subsession: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "true only when the user asked for this child as a subsession or session. Lists it under this thread in the user's sidebar. Omit for children you decide to start.",
+  }),
 });
 export type OrchestratorMcpDelegateTaskInput = typeof OrchestratorMcpDelegateTaskInput.Type;
 

@@ -4931,6 +4931,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
     }
+    if (
+      command.type === "thread.metadata.update" &&
+      command.hideFromSidebar === true &&
+      (command.moveToSidebarAncestor !== undefined ||
+        command.moveUnderSidebarThread !== undefined ||
+        thread.lineage.parentThreadId === null ||
+        thread.lineage.sideChat === true ||
+        thread.lineage.workflowStep === true)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Only a fork or subagent can leave the sidebar, and not while it moves.",
+      });
+    }
     if (command.type === "thread.metadata.update" && command.expectedEmpty === true) {
       const records = yield* projectionStore
         .getThreadRecords(command.threadId, ["runs"])
@@ -5687,6 +5702,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     },
                   },
                 }),
+            ...(command.hideFromSidebar === true
+              ? {
+                  lineage: {
+                    ...thread.lineage,
+                    // Its sidebar children still walk up through it to a visible ancestor.
+                    sidebarPlacement: {
+                      parentThreadId: sidebarParentThreadId(thread.lineage),
+                      hidden: true as const,
+                    },
+                  },
+                }
+              : {}),
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
@@ -10831,19 +10858,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.title === undefined ? {} : { title: command.title }),
         ordinal: (yield* subagentCount(command.parentThreadId)) + 1,
       });
+      const subagentThread = makeSubagentChildThread({
+        parentThread: parentProjection.thread,
+        childThreadId,
+        parentNodeId: taskNodeId,
+        activeProviderThreadId: null,
+        providerInstanceId: command.modelSelection.instanceId,
+        modelSelection: command.modelSelection,
+        title: taskTitle,
+        now,
+        createdBy: command.createdBy,
+        creationSource: command.creationSource,
+      });
       const childThread: OrchestrationV2AppThread = {
-        ...makeSubagentChildThread({
-          parentThread: parentProjection.thread,
-          childThreadId,
-          parentNodeId: taskNodeId,
-          activeProviderThreadId: null,
-          providerInstanceId: command.modelSelection.instanceId,
-          modelSelection: command.modelSelection,
-          title: taskTitle,
-          now,
-          createdBy: command.createdBy,
-          creationSource: command.creationSource,
-        }),
+        ...subagentThread,
+        ...(command.subsession === true
+          ? {
+              lineage: {
+                ...subagentThread.lineage,
+                sidebarPlacement: { parentThreadId: command.parentThreadId },
+              },
+            }
+          : {}),
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),

@@ -235,6 +235,8 @@ export type OrchestrationV2ProviderRef = typeof OrchestrationV2ProviderRef.Type;
 export const OrchestrationV2SidebarPlacement = Schema.Struct({
   parentThreadId: Schema.NullOr(ThreadId),
   orderKey: Schema.optional(TrimmedNonEmptyString),
+  /** A person removed it from the sidebar; it stays in its parent's lineage. */
+  hidden: Schema.optional(Schema.Literal(true)),
 });
 
 export const OrchestrationV2AppThreadLineage = Schema.Struct({
@@ -263,12 +265,17 @@ export const isListedThreadLineage = (lineage: OrchestrationV2AppThreadLineage):
   lineage.sideChat !== true &&
   lineage.workflowStep !== true;
 
+/** A person placed it in the sidebar, by drag or as a subsession, and has not removed it since. */
+export const isSidebarPlacedLineage = (lineage: OrchestrationV2AppThreadLineage): boolean =>
+  lineage.sidebarPlacement !== undefined && lineage.sidebarPlacement.hidden !== true;
+
 export const isSidebarListedLineage = (lineage: OrchestrationV2AppThreadLineage): boolean =>
-  isListedThreadLineage(lineage) ||
-  (lineage.relationshipToParent === "subagent" &&
-    lineage.sidebarPlacement !== undefined &&
-    !lineage.sideChat &&
-    !lineage.workflowStep);
+  lineage.sidebarPlacement?.hidden !== true &&
+  (isListedThreadLineage(lineage) ||
+    (lineage.relationshipToParent === "subagent" &&
+      lineage.sidebarPlacement !== undefined &&
+      !lineage.sideChat &&
+      !lineage.workflowStep));
 
 export const OrchestrationV2ContextTransferType = Schema.Literals([
   "fork",
@@ -3849,6 +3856,8 @@ export const OrchestrationV2Command = Schema.Union([
     moveToSidebarAncestor: Schema.optional(Schema.NullOr(ThreadId)),
     moveUnderSidebarThread: Schema.optional(ThreadId),
     sidebarChildOrderKey: Schema.optional(TrimmedNonEmptyString),
+    /** Leave the sidebar; a fork or subagent stays reachable from its parent's lineage. */
+    hideFromSidebar: Schema.optional(Schema.Literal(true)),
     expectedWorktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
     expectedBranch: Schema.optional(Schema.NullOr(GitRefName)),
     /** A message queued in the same commit, so a workspace change cannot settle the thread first. */
@@ -4171,6 +4180,8 @@ export const OrchestrationV2Command = Schema.Union([
     workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
     // Defaults to settled_only; fire-and-forget wakes require always.
     completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
+    /** The user asked for it, so the child nests under its parent in the sidebar. */
+    subsession: Schema.optional(Schema.Boolean),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({

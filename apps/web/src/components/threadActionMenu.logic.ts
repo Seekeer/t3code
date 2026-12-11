@@ -10,6 +10,7 @@ export type ThreadActionMenuId =
   | "filter-by-project"
   | "move-up"
   | "move-to-root"
+  | "remove-from-sidebar"
   | "turn-into-project"
   | "project-settings"
   | "pin"
@@ -106,6 +107,8 @@ export interface ThreadActionMenuState {
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
   readonly canMoveUp?: boolean;
+  /** A fork or subagent stays in its parent's lineage after it leaves the sidebar. */
+  readonly canRemoveFromSidebar?: boolean;
   /** False where no inline title editor is rendered, such as sidebar search results. */
   readonly canRename?: boolean;
   readonly branch: string | null;
@@ -205,6 +208,15 @@ export function buildThreadActionMenuItems(
             id: "move-to-root" as const,
             label: resolve(msg("Move to root")),
             icon: "arrow-up-to-line",
+          },
+        ]
+      : []),
+    ...(state.canRemoveFromSidebar
+      ? [
+          {
+            id: "remove-from-sidebar" as const,
+            label: resolve(msg("Remove from sidebar")),
+            icon: "eye-off",
           },
         ]
       : []),

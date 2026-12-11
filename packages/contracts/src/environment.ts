@@ -148,6 +148,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadPinReorder: Schema.optionalKey(Schema.Boolean),
   threadActiveReorder: Schema.optionalKey(Schema.Boolean),
   sidebarThreadPlacement: Schema.optionalKey(Schema.Boolean),
+  /** Honors `hideFromSidebar`; older servers drop the field and keep the thread listed. */
+  sidebarThreadHiding: Schema.optionalKey(Schema.Boolean),
   sidebarThreadNesting: Schema.optionalKey(Schema.Boolean),
   sidebarThreadChildReorder: Schema.optionalKey(Schema.Boolean),
   threadAutoSettleOptOut: Schema.optionalKey(Schema.Boolean),
