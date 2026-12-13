@@ -136,7 +136,7 @@ Fork a completed response to continue from that point in a separate conversation
 
 Next to an assistant response, **Fork into a new root thread** opens a top-level conversation with the history through that response. **Fork from this response** creates a nested fork. To reorganize an existing branch, right-click its sidebar row and choose **Organize → Move up one level** or **Organize → Move to root**. Its children move with it.
 
-To take a fork or subagent out of the sidebar, right-click its row and choose **Organize → Remove from sidebar**. It stays under **Lineage** in its parent's thread details, where right-clicking it and choosing **Make a subsession** puts it back under the parent.
+To take a fork or subagent out of the sidebar, right-click its row and choose **Organize → Remove from sidebar**. It stays under **Lineage** in its parent's thread details, where right-clicking it and choosing **Make a subsession** puts it back under the parent. A subagent placed there stays under its parent after it settles.
 
 To nest a conversation under another one, drag it onto the center of the target row in the same project and sidebar section. The target gets an outline. Drop on the top or bottom 15% of a child card to insert the conversation among its siblings. The same gesture reorders top-level cards in **Active** and **Pinned**. The line shows the insertion point.
 

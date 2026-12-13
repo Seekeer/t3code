@@ -170,7 +170,7 @@ describe("buildSidebarLineageForest", () => {
     ]);
   });
 
-  it("nests a fork only under a placed parent in its own section", () => {
+  it("nests a fork only in its own section and a settled subagent in any", () => {
     const threads = [
       thread("parent"),
       thread("fork", { parent: "parent", relationship: "fork" }),
@@ -203,6 +203,10 @@ describe("buildSidebarLineageForest", () => {
       key("fork-worker"),
       key("worker"),
     ]);
+    // A settled subsession stays under its active parent; a settled fork goes to Settled.
+    expect(
+      nestedWith(["parent", "fork"], { parent: "active", fork: "settled", worker: "settled" }),
+    ).toEqual([key("fork-worker"), key("worker")]);
   });
 
   it("attaches past ancestors that cannot render", () => {
