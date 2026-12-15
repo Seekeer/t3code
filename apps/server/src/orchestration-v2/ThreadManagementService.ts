@@ -15,6 +15,7 @@ import {
   isDelegatedAppThread,
   isListedThreadLineage,
   isOrchestrationV2WorkActive,
+  isSidebarListedLineage,
   MessageId,
   OrchestrationV2StopWorkflowError,
   type OrchestrationV2StopWorkflowInput,
@@ -41,6 +42,7 @@ import {
   resolveProjectProviderInstanceEnabled,
   RunId,
   type ScheduledTaskId,
+  sidebarParentThreadId,
   ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
@@ -430,6 +432,14 @@ export type ThreadManagementError = typeof ThreadManagementError.Type;
 
 type ThreadManagementFailure = ThreadManagementError | Orchestrator.OrchestratorV2Error;
 
+/** A person's settle, snooze or tag, and their reverses, that nested sidebar threads follow. */
+export const cascadesToSubsessions = (command: OrchestrationV2ServerCommand) =>
+  command.type === "thread.settle" ||
+  command.type === "thread.unsettle" ||
+  command.type === "thread.snooze" ||
+  command.type === "thread.unsnooze" ||
+  command.type === "thread.tag.set";
+
 export interface ThreadManagementServiceShape {
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
@@ -446,6 +456,8 @@ export interface ThreadManagementServiceShape {
     Orchestrator.OrchestratorV2DispatchResult,
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
+  /** `dispatch`, then a person's settle, snooze or tag also reaches the threads nested under it. */
+  readonly dispatchWithSubsessions: ThreadManagementServiceShape["dispatch"];
   readonly getThreadHistoryPage: Orchestrator.OrchestratorV2["Service"]["getThreadHistoryPage"];
   readonly getTimelinePage: Orchestrator.OrchestratorV2["Service"]["getTimelinePage"];
   readonly getMessageCount: Orchestrator.OrchestratorV2["Service"]["getMessageCount"];
@@ -859,6 +871,37 @@ const make = Effect.gen(function* () {
       Effect.andThen(assertDispatchTargetEnabled(command)),
       Effect.andThen(orchestrator.dispatch(command)),
     );
+
+  const dispatchWithSubsessions: ThreadManagementServiceShape["dispatchWithSubsessions"] =
+    Effect.fn("ThreadManagementService.dispatchWithSubsessions")(function* (command) {
+      const result = yield* dispatch(command);
+      if (!cascadesToSubsessions(command)) return result;
+      const index = yield* orchestrator.listActiveShellIndex();
+      const projectId = index.find((entry) => entry.id === command.threadId)?.projectId;
+      const children = new Map<ThreadId, Array<(typeof index)[number]>>();
+      for (const entry of index) {
+        const parentId = sidebarParentThreadId(entry.lineage);
+        if (parentId === null || entry.projectId !== projectId) continue;
+        children.set(parentId, [...(children.get(parentId) ?? []), entry]);
+      }
+      // A thread hidden from the sidebar passes the change on to the rows nested under it.
+      const visited = new Set([command.threadId]);
+      const queue = [command.threadId];
+      for (let index = 0; index < queue.length; index += 1) {
+        for (const child of children.get(queue[index]!) ?? []) {
+          if (visited.has(child.id)) continue;
+          visited.add(child.id);
+          queue.push(child.id);
+          if (!isSidebarListedLineage(child.lineage)) continue;
+          yield* dispatch({
+            ...command,
+            commandId: CommandId.make(`${command.commandId}:subsession:${child.id}`),
+            threadId: child.id,
+          }).pipe(Effect.ignoreCause({ log: true }));
+        }
+      }
+      return result;
+    });
 
   const getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"] = (
     input,
@@ -2136,6 +2179,7 @@ const make = Effect.gen(function* () {
       );
     }),
     dispatch,
+    dispatchWithSubsessions,
     getThreadHistoryPage: Effect.fn("ThreadManagementService.getThreadHistoryPage")(
       function (threadId, cursor, throughEntryId, conversationOnly, workMode) {
         return ensureProjectionTranscript(threadId).pipe(

@@ -548,6 +548,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit reset recover continue")],
   },
   {
+    id: "child-threads-as-subsessions",
+    title: msg("Launched threads as subsessions"),
+    to: "/settings/threads",
+    searchTerms: [msg("agent launch child thread nest sidebar parent orchestrator")],
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",

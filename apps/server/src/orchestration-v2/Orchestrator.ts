@@ -4462,11 +4462,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
+    const settings =
+      command.group !== undefined || command.sidebarParentThreadId !== undefined
+        ? yield* serverSettings.getSettings.pipe(Effect.orDie)
+        : undefined;
     // Clients hide groups while the setting is off. A thread one still asks to group starts ungrouped.
     const group =
-      command.group !== undefined &&
-      (yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled
-        ? command.group
+      command.group !== undefined && settings?.threadGroupsEnabled ? command.group : undefined;
+    const launcher =
+      command.sidebarParentThreadId === undefined
+        ? null
+        : yield* findThread(command.sidebarParentThreadId);
+    const sidebarParentThreadId =
+      launcher !== null &&
+      launcher.deletedAt === null &&
+      launcher.projectId === command.projectId &&
+      (launcher.childThreadsAsSubsessions ?? settings?.childThreadsAsSubsessions ?? true)
+        ? launcher.id
         : undefined;
     const thread: OrchestrationV2AppThread = {
       createdBy: command.createdBy,
@@ -4496,6 +4508,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         relationshipToParent: null,
         rootThreadId: command.threadId,
         ...(command.workflowRun === undefined ? {} : { workflowStep: true }),
+        ...(sidebarParentThreadId === undefined
+          ? {}
+          : { sidebarPlacement: { parentThreadId: sidebarParentThreadId } }),
       },
       forkedFrom: null,
       createdAt: now,
@@ -5800,8 +5815,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     snooze: command.limitRecovery.snooze ?? previousRecovery?.snooze ?? false,
                     requestId: command.commandId,
                   };
+          const { childThreadsAsSubsessions: _previous, ...withoutChildPlacement } = thread;
           return {
-            ...thread,
+            ...(command.childThreadsAsSubsessions === undefined
+              ? thread
+              : command.childThreadsAsSubsessions === null
+                ? withoutChildPlacement
+                : {
+                    ...withoutChildPlacement,
+                    childThreadsAsSubsessions: command.childThreadsAsSubsessions,
+                  }),
             ...(sidebarParent === undefined
               ? {}
               : {

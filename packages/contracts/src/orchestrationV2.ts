@@ -666,6 +666,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   /** Private user note, never sent to the agent. Absent means no note. */
   note: Schema.optional(Schema.String),
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
+  /** Whether threads its agent launches nest under it in the sidebar. Absent: follows settings. */
+  childThreadsAsSubsessions: Schema.optional(Schema.Boolean),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
@@ -3751,6 +3753,11 @@ export const OrchestrationV2Command = Schema.Union([
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
+    /**
+     * The thread that launched this one. The sidebar nests the new thread under it as a subsession
+     * when that thread's `childThreadsAsSubsessions`, or else the setting, says so.
+     */
+    sidebarParentThreadId: Schema.optional(ThreadId),
     importedNativeThread: Schema.optional(
       Schema.Struct({
         ref: Schema.Struct({
@@ -3936,6 +3943,8 @@ export const OrchestrationV2Command = Schema.Union([
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
+    /** Override (boolean) or follow settings again (null); absent leaves it unchanged. */
+    childThreadsAsSubsessions: Schema.optional(Schema.NullOr(Schema.Boolean)),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pull-request.link"),

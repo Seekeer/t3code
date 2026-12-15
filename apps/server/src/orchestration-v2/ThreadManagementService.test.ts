@@ -329,6 +329,82 @@ it.effect.each([
   }).pipe(Effect.provide(layerTest));
 });
 
+it.effect(
+  "a settle, snooze or tag reaches the threads nested under the thread in the sidebar",
+  () => {
+    const projectId = ProjectId.make("project:subsessions");
+    const entry = (
+      id: string,
+      lineage: { parent?: string; relationship?: "fork"; placedUnder?: string; hidden?: true },
+      project = projectId,
+    ) => ({
+      id: ThreadId.make(id),
+      projectId: project,
+      lineage: {
+        parentThreadId: lineage.parent === undefined ? null : ThreadId.make(lineage.parent),
+        relationshipToParent: lineage.relationship ?? null,
+        rootThreadId: ThreadId.make(lineage.parent ?? id),
+        ...(lineage.placedUnder === undefined
+          ? {}
+          : {
+              sidebarPlacement: {
+                parentThreadId: ThreadId.make(lineage.placedUnder),
+                ...(lineage.hidden ? { hidden: true as const } : {}),
+              },
+            }),
+      },
+    });
+    const index = [
+      entry("parent", {}),
+      entry("launched", { placedUnder: "parent" }),
+      entry("fork", { parent: "launched", relationship: "fork" }),
+      entry("hidden", { placedUnder: "parent", hidden: true }),
+      entry("under-hidden", { placedUnder: "hidden" }),
+      entry("elsewhere", { placedUnder: "parent" }, ProjectId.make("project:other")),
+      entry("unrelated", {}),
+    ];
+    const dispatched: Array<string> = [];
+    const layerTest = ThreadManagementService.layer.pipe(
+      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+      Layer.provide(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          listActiveShellIndex: () => Effect.succeed(index as never),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(`${command.type}:${"threadId" in command ? command.threadId : ""}`);
+              return { sequence: 1, storedEvents: [] } as never;
+            }),
+        }),
+      ),
+      Layer.provide(ServerSettings.layerTest({})),
+      Layer.provideMerge(layerReceiptsTest),
+    );
+
+    return Effect.gen(function* () {
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const threadId = ThreadId.make("parent");
+      yield* threads.dispatchWithSubsessions({
+        type: "thread.settle",
+        commandId: CommandId.make("command:subsessions:settle"),
+        threadId,
+      });
+      expect(dispatched).toEqual([
+        "thread.settle:parent",
+        "thread.settle:launched",
+        "thread.settle:fork",
+        "thread.settle:under-hidden",
+      ]);
+      dispatched.length = 0;
+      yield* threads.dispatchWithSubsessions({
+        type: "thread.pin",
+        commandId: CommandId.make("command:subsessions:pin"),
+        threadId,
+      });
+      expect(dispatched).toEqual(["thread.pin:parent"]);
+    }).pipe(Effect.provide(layerTest));
+  },
+);
+
 it.effect("waitForThread follows a restart continuation instead of the cut run", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;

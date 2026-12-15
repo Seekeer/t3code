@@ -22,6 +22,7 @@ import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsNote } from "./ThreadDetailsNote";
+import { ThreadDetailsSubsessions } from "./ThreadDetailsSubsessions";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
@@ -252,6 +253,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 onUpdateScript={props.onUpdateProjectScript}
                 onDeleteScript={props.onDeleteProjectScript}
               />
+            ) : null,
+          subsessions:
+            density !== "essential" &&
+            props.isServerThread &&
+            !props.draftId &&
+            visible.subsessions ? (
+              <ThreadDetailsSubsessions threadRef={activeThreadRef} />
             ) : null,
           note:
             (density !== "essential" || !!props.noteFocusRequest) &&

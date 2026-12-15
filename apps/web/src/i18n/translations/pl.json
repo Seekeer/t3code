@@ -25029,5 +25029,10 @@
   "5d17cc8341b19ee1": "Link do wątku",
   "1d0c0c1419decff5": "Przypnij",
   "aefb74928bd5de6a": "Dokończ",
-  "4412f47232ce48f8": "Przekaż"
+  "4412f47232ce48f8": "Przekaż",
+  "35acca010966fc45": "Launched threads as subsessions",
+  "d9ff5371d62f565d": "Subsessions",
+  "ffd3b0a21002ec6b": "Show a thread an agent launches from another thread under that thread in the sidebar. Each thread can override this in its details panel.",
+  "8d55a50d5318f4ac": "agent launch child thread nest sidebar parent orchestrator",
+  "64fa45251f830cf4": "Nest threads this agent launches under it"
 }

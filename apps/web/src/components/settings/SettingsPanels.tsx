@@ -579,6 +579,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.snoozeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads
       ? [gt`Snooze until limits reset`]
       : []),
+    ...(settings.childThreadsAsSubsessions !== DEFAULT_UNIFIED_SETTINGS.childThreadsAsSubsessions
+      ? [gt`Launched threads as subsessions`]
+      : []),
     ...(!sameSnoozePresets(settings.snoozePresets, DEFAULT_UNIFIED_SETTINGS.snoozePresets)
       ? [gt`Snooze options`]
       : []),
@@ -766,6 +769,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
+      childThreadsAsSubsessions: DEFAULT_UNIFIED_SETTINGS.childThreadsAsSubsessions,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
       enableProviderUpdateChecks: DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks,
@@ -2153,6 +2157,25 @@ export function ThreadsSettingsPanel() {
                 updateSettings({ snoozeLimitedThreads: Boolean(checked) })
               }
               aria-label={gt`Snooze until limits reset`}
+            />
+          }
+        />
+      </SettingsSection>
+
+      <SettingsSection id="subsessions" title={gt`Subsessions`}>
+        <SettingsRow
+          serverScoped
+          {...setting("child-threads-as-subsessions")}
+          description={gt`Show a thread an agent launches from another thread under that thread in the sidebar. Each thread can override this in its details panel.`}
+          settingKeys={["childThreadsAsSubsessions"]}
+          control={
+            <ScopedSwitch
+              settingKeys={["childThreadsAsSubsessions"]}
+              checked={settings.childThreadsAsSubsessions}
+              onCheckedChange={(checked) =>
+                updateSettings({ childThreadsAsSubsessions: Boolean(checked) })
+              }
+              aria-label={gt`Launched threads as subsessions`}
             />
           }
         />

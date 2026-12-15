@@ -172,6 +172,8 @@ export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly regenerateTitle?: boolean;
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
   readonly expectedEmpty?: boolean;
+  /** Null follows the setting again. */
+  readonly childThreadsAsSubsessions?: boolean | null;
 }
 
 export interface SetThreadRuntimeModeInput extends ThreadCommandInput {
@@ -824,7 +826,8 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
       input.hideFromSidebar !== undefined ||
       input.regenerateTitle !== undefined ||
       input.linkedPullRequest !== undefined ||
-      input.limitRecovery !== undefined
+      input.limitRecovery !== undefined ||
+      input.childThreadsAsSubsessions !== undefined
     ) {
       result = yield* dispatch({
         type: "thread.metadata.update",
@@ -849,6 +852,9 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
         ...(input.linkedPullRequest === undefined
           ? {}
           : { linkedPullRequest: input.linkedPullRequest }),
+        ...(input.childThreadsAsSubsessions === undefined
+          ? {}
+          : { childThreadsAsSubsessions: input.childThreadsAsSubsessions }),
       });
     }
     if (input.modelSelection !== undefined) {

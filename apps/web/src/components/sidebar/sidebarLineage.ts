@@ -108,7 +108,7 @@ export function resolveSidebarInsertionMarker(
 /**
  * Nests each candidate under its nearest rendering ancestor by stored lineage; a subagent whose
  * chain breaks falls back to its root, and a thread with its own section nests only within it,
- * except a settled subagent.
+ * except a settled thread that is not a fork.
  * Otherwise a thread is top-level when placed (by default, when listed). Cycles are cut where met.
  */
 export function buildSidebarLineageForest<T extends SidebarLineageThread>(input: {
@@ -177,7 +177,7 @@ export function buildSidebarLineageForest<T extends SidebarLineageThread>(input:
         ownSection === rowSection.get(parentKey) ||
         // A subsession settles after each task and stays with the thread it works for.
         (ownSection === "settled" &&
-          candidateByKey.get(key)!.lineage.relationshipToParent === "subagent"))
+          candidateByKey.get(key)!.lineage.relationshipToParent !== "fork"))
     ) {
       rendered = true;
       rowSection.set(key, rowSection.get(parentKey));
