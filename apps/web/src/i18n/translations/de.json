@@ -7955,6 +7955,7 @@
   "09c559484f1464e3": ["Zurückstellen (", ["count"], ")"],
   "bc5ec5a92e253965": "Benutzerdefiniert…",
   "0dd9c50df357f591": ["Als ungelesen markieren (", ["count"], ")"],
+  "a56d364630e49e25": ["Aus der Seitenleiste entfernen (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Löschen (", ["count"], ")"],
   "0deb66c028bd202e": [
     [
@@ -17521,6 +17522,7 @@
   "f3d8f81de0f3f663": "Thread: Erledigen",
   "81af34b9e2bb4ed7": "Thread: Anheften",
   "8298dd9ebe225f36": "Thread: Titel neu erzeugen",
+  "3b98c666ea6b5ba7": "Thread: Aus der Seitenleiste entfernen",
   "e1fd2948276c18e3": "Thread: Rückgängig",
   "a3bcedcc70a86ee9": "Nutzung: Kosten",
   "b8816b28178657f0": "Nutzung: Tokens",

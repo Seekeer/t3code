@@ -3280,6 +3280,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         messages,
       );
       const groups = joinableGroups(selectedThreads);
+      // Same rule as the single-thread menu: only subsessions can leave the sidebar.
+      const removableThreads = selectedThreads.filter(
+        (thread) =>
+          thread.lineage.parentThreadId !== null &&
+          serverConfigs.get(thread.environmentId)?.environment.capabilities.sidebarThreadHiding ===
+            true,
+      );
       const clicked = await settlePromise(() =>
         api.contextMenu.show(
           // Same groups as the single-thread menu: status, edit and organize, remove.
@@ -3336,6 +3343,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     },
                   ]
                 : []),
+              ...(removableThreads.length > 0
+                ? [
+                    {
+                      id: "remove-from-sidebar",
+                      label: gt`Remove from sidebar (${{ count: removableThreads.length }})`,
+                      disabled: !canOperateThreads(removableThreads),
+                    },
+                  ]
+                : []),
               ...(groups
                 ? buildGroupMenuItems(
                     {
@@ -3364,16 +3380,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const actionTargets =
         clicked.value === "unpin"
           ? pinnedSelectedThreads
-          : clicked.value === "regenerate-title"
-            ? regeneratableTitleThreads
-            : clicked.value === "settle"
-              ? settlingThreads.flatMap((thread) => {
-                  const current = threadByKeyRef.current.get(
-                    scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-                  );
-                  return current && current.settledOverride !== "settled" ? [current] : [];
-                })
-              : selectedThreads;
+          : clicked.value === "remove-from-sidebar"
+            ? removableThreads
+            : clicked.value === "regenerate-title"
+              ? regeneratableTitleThreads
+              : clicked.value === "settle"
+                ? settlingThreads.flatMap((thread) => {
+                    const current = threadByKeyRef.current.get(
+                      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+                    );
+                    return current && current.settledOverride !== "settled" ? [current] : [];
+                  })
+                : selectedThreads;
       if (clicked.value === "settle" && actionTargets.length === 0) return;
       if (
         clicked.value !== "mark-unread" &&
@@ -3414,6 +3432,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           attemptUnpin(scopeThreadRef(thread.environmentId, thread.id));
         }
         clearSelection();
+        return;
+      }
+      if (clicked.value === "remove-from-sidebar") {
+        clearSelection();
+        await Promise.all(
+          removableThreads.map((thread) =>
+            moveSidebarThread(thread.environmentId, {
+              threadId: thread.id,
+              hideFromSidebar: true,
+            }),
+          ),
+        );
         return;
       }
       if (clicked.value === "regenerate-title") {

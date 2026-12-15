@@ -25,6 +25,7 @@ import {
   type ProviderDriverKind,
   type ScopedThreadRef,
   type ThreadId,
+  isSidebarListedLineage,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@t3tools/contracts";
@@ -829,6 +830,25 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         const toast = titleRegenerationToast([result], messages);
         if (toast) toastManager.add(toast);
       });
+    },
+    "thread.removeFromSidebar": ({ event }) => {
+      if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+        return false;
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
+      if (
+        !activeThreadShell ||
+        !activeThreadRef ||
+        activeThreadShell.lineage.parentThreadId === null ||
+        !isSidebarListedLineage(activeThreadShell.lineage) ||
+        serverConfig?.environment.capabilities.sidebarThreadHiding !== true
+      ) {
+        return false;
+      }
+      if (event.repeat) return;
+      void updateThreadMetadata({
+        environmentId: activeThreadRef.environmentId,
+        input: { threadId: activeThreadRef.threadId, hideFromSidebar: true },
+      }).then(toastThreadActionFailure(messages(msg("Could not remove from sidebar"))));
     },
   } satisfies ChatShortcutCommands;
   return {

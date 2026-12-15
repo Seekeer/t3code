@@ -7831,6 +7831,7 @@
   "09c559484f1464e3": ["Snooza (", ["count"], ")"],
   "bc5ec5a92e253965": "Anpassat…",
   "0dd9c50df357f591": ["Markera som oläst (", ["count"], ")"],
+  "a56d364630e49e25": ["Ta bort från sidofältet (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Ta bort (", ["count"], ")"],
   "0deb66c028bd202e": [
     [
@@ -17341,6 +17342,7 @@
   "f3d8f81de0f3f663": "Tråd: markera som klar",
   "81af34b9e2bb4ed7": "Tråd: fäst",
   "8298dd9ebe225f36": "Tråd: generera om titel",
+  "3b98c666ea6b5ba7": "Tråd: ta bort från sidofältet",
   "e1fd2948276c18e3": "Tråd: ångra",
   "a3bcedcc70a86ee9": "Användning: kostnad",
   "b8816b28178657f0": "Användning: token",

@@ -267,6 +267,7 @@ export const THREAD_ACTION_SHORTCUTS: Partial<Record<ThreadActionMenuId, Keybind
   pin: "thread.pin",
   unpin: "thread.pin",
   "regenerate-title": "thread.regenerateTitle",
+  "remove-from-sidebar": "thread.removeFromSidebar",
 };
 
 function withShortcutDetails(
@@ -277,7 +278,10 @@ function withShortcutDetails(
   return items.map((item) => {
     const command = THREAD_ACTION_SHORTCUTS[item.id];
     const label = command ? shortcutLabel(command) : null;
-    return label ? { ...item, detail: label } : item;
+    const withChildren = item.children
+      ? { ...item, children: withShortcutDetails(item.children, shortcutLabel) }
+      : item;
+    return label ? { ...withChildren, detail: label } : withChildren;
   });
 }
 
