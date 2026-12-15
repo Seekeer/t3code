@@ -12,6 +12,7 @@ import {
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import {
+  findStepFromShortcut,
   formatShortcutLabel,
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
@@ -293,33 +294,23 @@ describe("bracket shortcuts on Japanese (JIS) keyboards", () => {
   // Chromium on a JIS keyboard reports the "[" key as code BracketRight and "]" as Backslash.
   const options = { platform: "MacIntel", context: { isDesktop: true } };
 
-  it("resolves Cmd+Shift+[ to thread.previous", () => {
-    const input = event({ key: "[", code: "BracketRight", metaKey: true, shiftKey: true });
-    assert.strictEqual(
-      resolveShortcutCommand(input, DEFAULT_RESOLVED_KEYBINDINGS, options),
-      "thread.previous",
-    );
-  });
-
-  it("resolves Cmd+[ to navigation.back", () => {
-    const input = event({ key: "[", code: "BracketRight", metaKey: true });
-    assert.strictEqual(
-      resolveShortcutCommand(input, DEFAULT_RESOLVED_KEYBINDINGS, options),
-      "navigation.back",
-    );
-  });
-
-  // With Shift held the same JIS keys report "{" and "}"; Brazilian ABNT2 uses these codes too.
+  // With Shift held off macOS the same JIS keys report "{" and "}"; Brazilian ABNT2 uses these codes too.
   it.each([
-    ["Win32", "{", "BracketRight", "thread.previous"],
-    ["Linux x86_64", "}", "Backslash", "thread.next"],
-  ] as const)("resolves %s Mod+Shift+%s at %s to %s", (platform, key, code, command) => {
-    const input = event({ key, code, ctrlKey: true, shiftKey: true });
-    assert.strictEqual(
-      resolveShortcutCommand(input, DEFAULT_RESOLVED_KEYBINDINGS, { ...options, platform }),
-      command,
-    );
-  });
+    ["MacIntel", "[", "BracketRight", true, "thread.previous"],
+    ["MacIntel", "[", "BracketRight", false, "navigation.back"],
+    ["Win32", "{", "BracketRight", true, "thread.previous"],
+    ["Linux x86_64", "}", "Backslash", true, "thread.next"],
+  ] as const)(
+    "resolves %s Mod+%s at %s (Shift: %s) to %s",
+    (platform, key, code, shiftKey, command) => {
+      const mac = platform === "MacIntel";
+      const input = event({ key, code, metaKey: mac, ctrlKey: !mac, shiftKey });
+      assert.strictEqual(
+        resolveShortcutCommand(input, DEFAULT_RESOLVED_KEYBINDINGS, { ...options, platform }),
+        command,
+      );
+    },
+  );
 });
 
 describe("model picker navigation helpers", () => {
@@ -484,6 +475,19 @@ describe("resolveChatShortcutCommand", () => {
 });
 
 describe("resolveShortcutCommand", () => {
+  it("keeps the two effort shortcuts distinct on French AZERTY and Dvorak", () => {
+    const resolve = (code: string, key: string) =>
+      resolveShortcutCommand(
+        event({ code, key, ctrlKey: true, shiftKey: true }),
+        DEFAULT_RESOLVED_KEYBINDINGS,
+        { platform: "MacIntel", context: { composerFocus: true, editableFocus: true } },
+      );
+    assert.equal(resolve("Comma", "."), "composer.decreaseEffort");
+    assert.equal(resolve("Period", "/"), "composer.increaseEffort");
+    assert.equal(resolve("KeyW", "<"), "composer.decreaseEffort");
+    assert.equal(resolve("KeyE", ">"), "composer.increaseEffort");
+  });
+
   it("matches punctuation shortcuts by physical key across keyboard layouts", () => {
     const keybindings = compile([
       { shortcut: modShortcut("'", { shiftKey: true }), command: "diff.toggle" },
@@ -630,35 +634,6 @@ describe("composer and pull request shortcuts", () => {
     },
   );
 
-  it("opens the reasoning picker on Mod+Shift+comma including in editable fields", () => {
-    for (const platform of ["Win32", "MacIntel"]) {
-      const mod = platform === "MacIntel" ? { metaKey: true } : { ctrlKey: true };
-      const shortcut = event({ key: "<", code: "Comma", shiftKey: true, ...mod });
-      for (const editableFocus of [false, true]) {
-        assert.strictEqual(
-          resolveShortcutCommand(shortcut, DEFAULT_RESOLVED_KEYBINDINGS, {
-            platform,
-            context: { editableFocus },
-          }),
-          "composer.effort",
-        );
-      }
-      assert.isNull(
-        resolveShortcutCommand(
-          event({ key: "<", code: "Comma", shiftKey: true }),
-          DEFAULT_RESOLVED_KEYBINDINGS,
-          { platform, context: { editableFocus: true } },
-        ),
-      );
-      assert.isNull(
-        resolveShortcutCommand(shortcut, DEFAULT_RESOLVED_KEYBINDINGS, {
-          platform,
-          context: { terminalFocus: true },
-        }),
-      );
-    }
-  });
-
   it("binds Ctrl+Enter to send the first queued message without hijacking other inputs", () => {
     const ctrlEnter = event({ key: "Enter", ctrlKey: true });
     const resolve = (platform: string, context: Record<string, boolean>) =>
@@ -765,5 +740,18 @@ describe("composer and pull request shortcuts", () => {
       "composer.sendAndNextThread",
     );
     assert.isAbove(reads, 0);
+  });
+});
+
+describe("findStepFromShortcut", () => {
+  it("steps with Cmd+G on macOS and Ctrl+G elsewhere", () => {
+    assert.strictEqual(findStepFromShortcut(event({ key: "g", metaKey: true }), "MacIntel"), 1);
+    assert.strictEqual(
+      findStepFromShortcut(event({ key: "G", metaKey: true, shiftKey: true }), "MacIntel"),
+      -1,
+    );
+    assert.isNull(findStepFromShortcut(event({ key: "g", ctrlKey: true }), "MacIntel"));
+    assert.strictEqual(findStepFromShortcut(event({ key: "g", ctrlKey: true }), "Win32"), 1);
+    assert.isNull(findStepFromShortcut(event({ key: "g", metaKey: true }), "Win32"));
   });
 });

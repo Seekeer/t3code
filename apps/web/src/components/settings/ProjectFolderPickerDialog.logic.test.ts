@@ -1,3 +1,4 @@
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -135,22 +136,28 @@ describe("resolveProjectFolderSelection", () => {
 describe("workspaceRootFailureMessage", () => {
   it("explains a missing folder as a wrong turn rather than a server fault", () => {
     expect(
-      workspaceRootFailureMessage({
-        workspaceRootFailure: "workspace_root_not_exists",
-        message: "Workspace root does not exist: /gone",
-      }),
+      workspaceRootFailureMessage(
+        {
+          workspaceRootFailure: "workspace_root_not_exists",
+          message: "Workspace root does not exist: /gone",
+        },
+        mSource,
+      ),
     ).toBe("That folder does not exist. Pick a folder that already exists.");
   });
 
   it("explains a file chosen as the project root", () => {
     expect(
-      workspaceRootFailureMessage({ workspaceRootFailure: "workspace_root_not_directory" }),
+      workspaceRootFailureMessage(
+        { workspaceRootFailure: "workspace_root_not_directory" },
+        mSource,
+      ),
     ).toBe("That path is a file, not a folder. Pick a folder instead.");
   });
 
   it("leaves unrelated failures to their own message", () => {
-    expect(workspaceRootFailureMessage(new Error("environment is offline"))).toBeNull();
-    expect(workspaceRootFailureMessage({ message: "no reason field" })).toBeNull();
-    expect(workspaceRootFailureMessage(null)).toBeNull();
+    expect(workspaceRootFailureMessage(new Error("environment is offline"), mSource)).toBeNull();
+    expect(workspaceRootFailureMessage({ message: "no reason field" }, mSource)).toBeNull();
+    expect(workspaceRootFailureMessage(null, mSource)).toBeNull();
   });
 });

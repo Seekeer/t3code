@@ -21,6 +21,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
   applyShellStreamWireOptions,
   bufferShellLiveStream,
@@ -29,6 +32,7 @@ import {
   dedupeShellEnrichment,
   diffThreadShell,
   guardShellChains,
+  loadSubscriberShellSnapshot,
   omitIdleSubagentShells,
   omitOlderSettledShells,
   shellStreamItemFromEnrichmentRefresh,
@@ -71,6 +75,13 @@ describe("subagent shell events", () => {
     expect(shouldPublishShellApplicationEvent(stored("child", "node.updated"), subagents)).toBe(
       false,
     );
+    const rootTurn = (runId: string | null) =>
+      ({
+        event: { threadId: "child", type: "node.updated", payload: { kind: "root_turn", runId } },
+      }) as ApplicationStoredEvent;
+    // A provider-native subagent's runless root turn is its working state in the shell.
+    expect(shouldPublishShellApplicationEvent(rootTurn(null), subagents)).toBe(true);
+    expect(shouldPublishShellApplicationEvent(rootTurn("run:child"), subagents)).toBe(false);
     expect(
       shouldPublishShellApplicationEvent(stored("child", "runtime-request.updated"), subagents),
     ).toBe(true);
@@ -432,6 +443,165 @@ describe("omitOlderSettledShells", () => {
     ]);
     expect(result.olderSettled.counts).toEqual([{ projectId: "project-a", count: 5 }]);
   });
+
+  it.effect(
+    "keeps older settled threads and idle subagents that host remote tasks when trimming",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const remoteParent = row("remote-parent", 40);
+        const remoteChildParent = shellFixture({
+          id: ThreadId.make("remote-child-parent"),
+          projectId: ProjectId.make("project-a"),
+          lineage: {
+            parentThreadId: ThreadId.make("new-0"),
+            relationshipToParent: "subagent",
+            rootThreadId: ThreadId.make("new-0"),
+          },
+          settledOverride: null,
+          settledAt: null,
+        });
+        const idleChild = shellFixture({
+          id: ThreadId.make("idle-child"),
+          projectId: ProjectId.make("project-a"),
+          lineage: {
+            parentThreadId: ThreadId.make("new-0"),
+            relationshipToParent: "subagent",
+            rootThreadId: ThreadId.make("new-0"),
+          },
+          settledOverride: null,
+          settledAt: null,
+        });
+        const old = row("old", 30);
+        const all = [...newest, old, remoteParent, remoteChildParent, idleChild];
+        const { snapshot } = yield* loadSubscriberShellSnapshot({
+          sql,
+          listShellIndex: Effect.succeed(
+            all.map((thread) => ({
+              ...thread,
+              pinnedAt: null,
+              snoozedUntil: null,
+              mayBeLive: false,
+              hasRemoteTasks: thread.id.startsWith("remote-"),
+            })),
+          ),
+          readThreads: (threadIds) =>
+            Effect.succeed(
+              Effect.succeed({
+                schemaVersion: 1,
+                snapshotSequence: 0,
+                threads: all.filter((thread) => threadIds?.includes(thread.id) ?? true),
+                archivedThreads: [],
+              }),
+            ),
+          listProjects: Effect.succeed([]),
+          latestSequence: Effect.succeed(0),
+          options: { omitIdleSubagents: true, omitOlderSettled: true },
+        });
+        expect(snapshot.threads.map((thread) => thread.id)).toEqual([
+          ...newest.map((thread) => thread.id),
+          "remote-parent",
+          "remote-child-parent",
+        ]);
+        expect(snapshot.olderSettled?.counts).toEqual([{ projectId: "project-a", count: 2 }]);
+      }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  );
+
+  it.effect("opens the parent of a nested sidebar row that trimming leaves out", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const shell = (
+        id: string,
+        parent: string | null,
+        activityRunStatus: "running" | null,
+        settledDaysAgo: number | null = null,
+        relationshipToParent: "subagent" | "fork" = "subagent",
+        root = parent ?? id,
+      ) =>
+        shellFixture({
+          id: ThreadId.make(id),
+          projectId: ProjectId.make("project"),
+          status: activityRunStatus ?? "completed",
+          activityRunStatus,
+          pendingRuntimeRequest: null,
+          pendingBackgroundTasks: [],
+          settledOverride: settledDaysAgo === null ? null : "settled",
+          settledAt:
+            settledDaysAgo === null ? null : DateTime.makeUnsafe(-settledDaysAgo * 86_400_000),
+          lineage: {
+            parentThreadId: parent === null ? null : ThreadId.make(parent),
+            relationshipToParent: parent === null ? null : relationshipToParent,
+            rootThreadId: ThreadId.make(root),
+          },
+        });
+      const withLineage = (
+        thread: OrchestrationV2ThreadShell,
+        lineage: Partial<OrchestrationV2ThreadShell["lineage"]>,
+      ) => ({ ...thread, lineage: { ...thread.lineage, ...lineage } });
+      const threads = [
+        shell("parent", null, null),
+        shell("idle", "parent", null),
+        shell("live", "parent", "running"),
+        ...Array.from({ length: 25 }, (_, index) => shell(`recent-${index}`, null, null, 1)),
+        shell("old", "recent-0", null, 30, "fork"),
+        shell("visible-grandparent", null, null),
+        withLineage(shell("side-parent", "visible-grandparent", null, null, "fork"), {
+          sideChat: true,
+        }),
+        shell("idle-grandchild", "side-parent", null),
+        shell("older-great-grandparent", null, null, 33),
+        shell("older-destination", "older-great-grandparent", null, 32, "fork"),
+        withLineage(shell("moved-old", null, null, 31), {
+          sidebarPlacement: { parentThreadId: ThreadId.make("older-destination") },
+        }),
+        withLineage(shell("promoted", "parent", null), {
+          sidebarPlacement: { parentThreadId: null },
+        }),
+      ];
+      const firstSnapshot = (options: {
+        readonly omitIdleSubagents: boolean;
+        readonly omitOlderSettled: boolean;
+      }) =>
+        loadSubscriberShellSnapshot({
+          sql,
+          listShellIndex: Effect.succeed(
+            threads.map((thread) => ({
+              ...thread,
+              pinnedAt: null,
+              snoozedUntil: null,
+              mayBeLive: thread.activityRunStatus !== null,
+              hasRemoteTasks: false,
+            })),
+          ),
+          readThreads: (threadIds) =>
+            Effect.succeed(
+              Effect.succeed({
+                schemaVersion: 1,
+                snapshotSequence: 0,
+                threads: threads.filter((thread) => threadIds?.includes(thread.id) ?? true),
+                archivedThreads: [],
+              }),
+            ),
+          listProjects: Effect.succeed([]),
+          latestSequence: Effect.succeed(0),
+          options,
+        }).pipe(Effect.map(({ snapshot }) => snapshot));
+
+      const full = yield* firstSnapshot({ omitIdleSubagents: false, omitOlderSettled: false });
+      expect(full.omittedChildParentIds).toBeUndefined();
+      // Subagents an agent launched have no sidebar row, so leaving them out opens no parent.
+      const withoutChildren = yield* firstSnapshot({
+        omitIdleSubagents: true,
+        omitOlderSettled: false,
+      });
+      expect(withoutChildren.omittedChildParentIds).toEqual([]);
+      // The older settled fork still opens its parent.
+      const withoutOld = yield* firstSnapshot({ omitIdleSubagents: true, omitOlderSettled: true });
+      expect(withoutOld.threads.map((thread) => thread.id)).not.toContain("old");
+      expect(withoutOld.threads.map((thread) => thread.id)).toContain("moved-old");
+      expect(withoutOld.omittedChildParentIds).toEqual([ThreadId.make("recent-0")]);
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  );
 });
 
 describe("shellStreamItemsFromInitialSnapshot", () => {

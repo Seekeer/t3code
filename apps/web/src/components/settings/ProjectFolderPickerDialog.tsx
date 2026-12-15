@@ -14,7 +14,7 @@ import { msg, useGT, useMessages } from "gt-react";
 import { CornerLeftUpIcon, FolderIcon } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { filesystemEnvironment } from "~/state/filesystem";
 import { useEnvironmentQuery } from "~/state/query";
@@ -237,7 +237,7 @@ function projectFolderPickerEmptyMessage(
     readonly isPending: boolean;
     readonly isBrowsingADirectory: boolean;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver,
 ): string {
   if (isMissingDirectoryBrowseError(input.cause)) {
     return resolve(msg("This folder is not available. Choose another folder."));

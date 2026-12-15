@@ -1,9 +1,7 @@
 import { resolveAddProjectPath } from "@t3tools/client-runtime/operations/projects";
 import { ensureBrowseDirectoryPath } from "@t3tools/client-runtime/state/projects";
 import type { WorkspaceRootFailure } from "@t3tools/contracts";
-import { msg } from "gt-react";
-
-import { m } from "~/i18n/messages";
+import { type M, msg } from "gt-react";
 
 const WORKSPACE_ROOT_FAILURE_MESSAGES: Record<WorkspaceRootFailure, string> = {
   workspace_root_not_exists: msg("That folder does not exist. Pick a folder that already exists."),
@@ -15,7 +13,7 @@ const WORKSPACE_ROOT_FAILURE_MESSAGES: Record<WorkspaceRootFailure, string> = {
 };
 
 // Preserve unrelated errors so callers can show the original failure.
-export function workspaceRootFailureMessage(error: unknown): string | null {
+export function workspaceRootFailureMessage(error: unknown, m: M): string | null {
   if (typeof error !== "object" || error === null || !("workspaceRootFailure" in error)) {
     return null;
   }
