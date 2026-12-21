@@ -11,7 +11,7 @@ export const THREAD_DETAILS_ITEMS = [
   { id: "subsessions", label: msg("Launched threads as subsessions"), defaultVisible: true },
   { id: "note", label: msg("Thread note"), defaultVisible: true },
   { id: "branch", label: msg("Branch and pull request"), defaultVisible: true },
-  { id: "gitActions", label: msg("Git actions"), defaultVisible: true },
+  { id: "gitActions", label: msg("Git actions"), defaultVisible: false },
   { id: "repositories", label: msg("Repositories"), defaultVisible: true },
   {
     id: "changes",

@@ -15,9 +15,8 @@ import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
 import * as TestConsole from "effect/testing/TestConsole";
-import { Command } from "effect/cli";
 
-import { makeCli } from "../binCli.ts";
+import { runCliWith } from "../binCli.ts";
 import { CLOUD_CLI_DESIRED_LINK_SECRET } from "../cloud/CliState.ts";
 import {
   CLOUD_ENDPOINT_RUNTIME_CONFIG,
@@ -30,6 +29,7 @@ import {
   persistServerRuntimeState,
 } from "../serverRuntimeState.ts";
 import { acquireRelayClientForLink } from "./connect.ts";
+import { resolveHostCliCommand } from "./invocation.ts";
 
 const managedExecutable = {
   status: "available",
@@ -75,12 +75,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         const fs = yield* FileSystem.FileSystem;
         const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-connect-publish-test-" });
         const errors: string[] = [];
-        yield* Command.runWith(makeCli({ cloudEnabled: true }), { version: "0.0.0" })([
-          "connect",
-          "publish",
-          "--base-dir",
-          baseDir,
-        ]).pipe(
+        yield* runCliWith(["connect", "publish", "--base-dir", baseDir], {
+          version: "0.0.0",
+          cloudEnabled: true,
+        }).pipe(
           Effect.updateService(Console.Console, (console) => ({
             ...console,
             error: (...args: ReadonlyArray<unknown>) => {
@@ -177,12 +175,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
               );
         }
 
-        yield* Command.runWith(makeCli({ cloudEnabled: true }), { version: "0.0.0" })([
-          "connect",
-          options?.command ?? "unlink",
-          "--base-dir",
-          baseDir,
-        ]).pipe(
+        yield* runCliWith(["connect", options?.command ?? "unlink", "--base-dir", baseDir], {
+          version: "0.0.0",
+          cloudEnabled: true,
+        }).pipe(
           // TestConsole has no reader for Console.warn.
           Effect.updateService(Console.Console, (console) => ({
             ...console,
@@ -192,7 +188,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
           })),
         );
 
-        return { requests, warnings, printed: (yield* TestConsole.logLines).join("\n") };
+        return { baseDir, requests, warnings, printed: (yield* TestConsole.logLines).join("\n") };
       }).pipe(
         Effect.scoped,
         Effect.provide(
@@ -233,11 +229,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
 
     it.effect("asks a running server to stop its tunnel", () =>
       Effect.gen(function* () {
-        const { requests, printed, warnings } = yield* runConnect(process.pid);
+        const { baseDir, requests, printed, warnings } = yield* runConnect(process.pid);
 
         assert.deepEqual(requests, ["POST /api/connect/unlink"]);
         assert.include(printed, "T3 Connect is disabled locally.");
         assert.notInclude(warnings.join("\n"), "cloudflared process");
+        const { command } = yield* resolveHostCliCommand("connect login", ["--base-dir", baseDir]);
+        assert.include(warnings.join("\n"), command);
       }),
     );
   },

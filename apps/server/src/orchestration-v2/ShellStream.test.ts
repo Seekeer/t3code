@@ -445,7 +445,7 @@ describe("omitOlderSettledShells", () => {
   });
 
   it.effect(
-    "keeps older settled threads and idle subagents that host remote tasks when trimming",
+    "keeps older settled threads that were moved here or host remote tasks, and idle subagents that host them, when trimming",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -473,7 +473,8 @@ describe("omitOlderSettledShells", () => {
           settledAt: null,
         });
         const old = row("old", 30);
-        const all = [...newest, old, remoteParent, remoteChildParent, idleChild];
+        const moved = row("thread:import:moved", 35);
+        const all = [...newest, old, moved, remoteParent, remoteChildParent, idleChild];
         const { snapshot } = yield* loadSubscriberShellSnapshot({
           sql,
           listShellIndex: Effect.succeed(
@@ -500,10 +501,13 @@ describe("omitOlderSettledShells", () => {
         });
         expect(snapshot.threads.map((thread) => thread.id)).toEqual([
           ...newest.map((thread) => thread.id),
+          "thread:import:moved",
           "remote-parent",
           "remote-child-parent",
         ]);
-        expect(snapshot.olderSettled?.counts).toEqual([{ projectId: "project-a", count: 2 }]);
+        expect(snapshot.olderSettled?.counts).toEqual([{ projectId: "project-a", count: 3 }]);
+        // Trimming full shells, as the HTTP snapshot does, keeps the same rows.
+        expect(omit(all).threads.map((thread) => thread.id)).toContain("thread:import:moved");
       }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
   );
 
@@ -798,7 +802,7 @@ describe("dedupeShellEnrichment", () => {
   const marked = { ...initial, resolvedRepositoryIdentityRoots: [project.workspaceRoot] };
 
   it.effect(
-    "keeps initial/resume resolution and real changes but drops sequence-only repeats",
+    "keeps initial/resume resolution and real changes but drops repeats, even split across frames",
     () =>
       Effect.gen(function* () {
         const repeated = {
@@ -809,6 +813,11 @@ describe("dedupeShellEnrichment", () => {
           ...repeated,
           resolvedRepositoryIdentityRoots: [project.workspaceRoot, "/workspace/b"],
         };
+        const splitRepeat = {
+          ...progressed,
+          resolvedRepositoryIdentityRoots: ["/workspace/b"],
+          snapshot: { ...progressed.snapshot, projects: [] },
+        };
         const changed = {
           ...progressed,
           snapshot: { ...progressed.snapshot, projects: [{ ...project, title: "Renamed" }] },
@@ -818,6 +827,8 @@ describe("dedupeShellEnrichment", () => {
           marked,
           repeated,
           progressed,
+          splitRepeat,
+          repeated,
           changed,
           changed,
         ).pipe(dedupeShellEnrichment, Stream.runCollect);
