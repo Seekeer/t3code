@@ -122,7 +122,8 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
   readonly findThread: (key: string) => T | undefined;
 }): {
   readonly pendingKey: string | null;
-  readonly widensScope: boolean;
+  /** The thread the project scope alone hides. */
+  readonly hiddenThread: T | null;
   readonly widensTags: boolean;
 } {
   const {
@@ -145,9 +146,10 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
       scopedTags: tags,
     }).length === 1;
   const listable = listed(null, null);
+  const hiddenByScope = listable && scopedProjectKeys !== null && !listed(scopedProjectKeys, null);
   return {
     pendingKey,
-    widensScope: listable && scopedProjectKeys !== null && !listed(scopedProjectKeys, null),
+    hiddenThread: hiddenByScope && thread !== undefined ? thread : null,
     widensTags: listable && scopedTags !== null && !listed(null, scopedTags),
   };
 }

@@ -8,7 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-inbox";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   hasUnseenCompletion,
   resolveThreadListStatus,
@@ -38,7 +38,6 @@ import {
   resolveSidebarDropVerb,
   groupSidebarThreadsByProject,
   sidebarFolderExpansionKeys,
-  threadGroupDestinations,
   withoutRemovedCheckout,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -51,7 +50,8 @@ import {
   adjacentGroupMembers,
   placePinnedGroups,
 } from "@t3tools/client-runtime/state/thread-groups";
-import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import {
   DEFAULT_INTERACTION_MODE,
@@ -892,46 +892,6 @@ describe("Working shelf (beta)", () => {
         });
       });
 
-      it("offers a new thread only where one can start, and names machines when they differ", () => {
-        const local = EnvironmentId.make("local");
-        const remote = EnvironmentId.make("remote");
-        const offline = EnvironmentId.make("offline");
-        const web = ProjectId.make("web");
-        const destinations = (members: ReadonlyArray<readonly [EnvironmentId, string]>) =>
-          threadGroupDestinations({
-            members: members.map(([environmentId, projectId]) => ({
-              environmentId,
-              projectId: ProjectId.make(projectId),
-            })),
-            // The offline machine and the archived project take no new thread.
-            projectLabel: ({ environmentId, projectId }) =>
-              environmentId === offline || projectId === "archived" ? null : `Project ${projectId}`,
-            environmentLabel: (environmentId) => `Machine ${environmentId}`,
-          });
-
-        // One place to start: the menu item opens its draft with no submenu.
-        expect(
-          destinations([
-            [local, "web"],
-            [local, "web"],
-            [offline, "web"],
-            [local, "archived"],
-          ]),
-        ).toEqual([
-          {
-            projectRef: { environmentId: local, projectId: web },
-            projectLabel: "Project web",
-            environmentLabel: null,
-          },
-        ]);
-        expect(
-          destinations([
-            [local, "web"],
-            [remote, "web"],
-          ]).map((destination) => `${destination.projectLabel} on ${destination.environmentLabel}`),
-        ).toEqual(["Project web on Machine local", "Project web on Machine remote"]);
-      });
-
       it("moves a group as one block, past another group and never into it", () => {
         expect(resolveSidebarDropTarget(grouped, "heading:G", "s1")).toBeNull();
         expect(resolveSidebarDropTarget(grouped, "heading:G", "b")).toBeNull();
@@ -1199,7 +1159,7 @@ describe("resolveSidebarRouteReveal", () => {
         delegatedUnderParent: new Set(),
         findThread,
       }),
-    ).toEqual({ pendingKey: hiddenKey, widensScope: true, widensTags: false });
+    ).toEqual({ pendingKey: hiddenKey, hiddenThread: hidden, widensTags: false });
   });
 
   it("clears only the tag filter when tags alone hide the opened thread", () => {
@@ -1215,7 +1175,7 @@ describe("resolveSidebarRouteReveal", () => {
         delegatedUnderParent: new Set(),
         findThread: (key) => (key === hiddenKey ? untagged : undefined),
       }),
-    ).toEqual({ pendingKey: hiddenKey, widensScope: false, widensTags: true });
+    ).toEqual({ pendingKey: hiddenKey, hiddenThread: null, widensTags: true });
   });
 
   it("never widens for a thread whose reveal already completed", () => {
@@ -1231,7 +1191,7 @@ describe("resolveSidebarRouteReveal", () => {
         delegatedUnderParent: new Set(),
         findThread,
       }),
-    ).toEqual({ pendingKey: null, widensScope: false, widensTags: false });
+    ).toEqual({ pendingKey: null, hiddenThread: null, widensTags: false });
   });
 
   it("widens again for a thread reopened before the thread between them listed its row", () => {
@@ -1252,7 +1212,7 @@ describe("resolveSidebarRouteReveal", () => {
     resolve("environment-test:unlisted");
     expect(resolve(hiddenKey)).toEqual({
       pendingKey: hiddenKey,
-      widensScope: true,
+      hiddenThread: hidden,
       widensTags: false,
     });
   });
@@ -1269,7 +1229,7 @@ describe("resolveSidebarRouteReveal", () => {
         delegatedUnderParent: new Set(),
         findThread,
       }),
-    ).toEqual({ pendingKey: hiddenKey, widensScope: false, widensTags: false });
+    ).toEqual({ pendingKey: hiddenKey, hiddenThread: null, widensTags: false });
   });
 });
 

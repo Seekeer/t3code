@@ -1,6 +1,6 @@
 import { resolveAddProjectPath } from "@t3tools/client-runtime/operations/projects";
 import { ensureBrowseDirectoryPath } from "@t3tools/client-runtime/state/projects";
-import type { WorkspaceRootFailure } from "@t3tools/contracts";
+import type { WorkspaceRootFailure } from "@t3tools/contracts/project";
 import { type M, msg } from "gt-react";
 
 const WORKSPACE_ROOT_FAILURE_MESSAGES: Record<WorkspaceRootFailure, string> = {

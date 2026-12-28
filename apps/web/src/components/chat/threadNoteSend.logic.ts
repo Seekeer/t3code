@@ -1,4 +1,4 @@
-import { normalizeThreadNote } from "@t3tools/contracts";
+import { normalizeThreadNote } from "@t3tools/contracts/threadNote";
 
 /**
  * The composer text after sending a thread note: the draft stays, and the note follows it,

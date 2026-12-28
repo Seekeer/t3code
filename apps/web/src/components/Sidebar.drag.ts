@@ -143,6 +143,7 @@ export function createSidebarCollisionDetection(
   const divider = items?.findIndex((item) => sidebarListItemId(item) === dividerId) ?? -1;
   const shelf = items?.findIndex(isShelfHeader) ?? -1;
   const shelfId = items && shelf >= 0 ? sidebarListItemId(items[shelf]!) : null;
+  const settledId = sidebarMarkerId("settled-header");
   let previousY = activationY;
   let previousTop: number | undefined;
   let section: "pinned" | "active" | undefined;
@@ -151,6 +152,10 @@ export function createSidebarCollisionDetection(
     const source = items?.find(
       (item): item is Row => item.kind !== "marker" && item.key === active.id,
     );
+    const liveTop = (id: string) =>
+      args.droppableContainers
+        .find((container) => container.id === id)
+        ?.node.current?.getBoundingClientRect().top;
     const valid = (id: string) => {
       const known = validity.get(id) ?? isValidTarget(id);
       validity.set(id, known);
@@ -233,12 +238,7 @@ export function createSidebarCollisionDetection(
       if (delta < 0 && pointer.y <= boundary.bottom) section = "pinned";
       else if (delta > 0 && pointer.y >= boundary.top) section = "active";
 
-      const shelfTop =
-        shelfId === null
-          ? undefined
-          : args.droppableContainers
-              .find((container) => container.id === shelfId)
-              ?.node.current?.getBoundingClientRect().top;
+      const shelfTop = shelfId === null ? undefined : liveTop(shelfId);
       // The divider itself is a slot on the far side of the source.
       const firstActive = divider + (source.section === "pinned" ? 0 : 1);
       const from = section === "pinned" ? 0 : firstActive;
@@ -269,8 +269,18 @@ export function createSidebarCollisionDetection(
       !items?.some((item) => item.kind === "group" && item.key === nearest)
     )
       return [];
-    if (nearest === active.id) return [{ id: nearest }];
-    return [{ id: valid(String(nearest)) ? nearest : active.id }];
+    if (nearest === active.id || valid(String(nearest))) return [{ id: nearest }];
+    // In a short list the card stops at the list's end with its middle still nearer to the shelf
+    // above Settled, which takes no drops. The pointer reaches Settled where the card cannot.
+    // Settled moves up into the row's own place while it is the target, so that place is left out.
+    if (pointer && source && source.section !== "settled" && valid(settledId)) {
+      const settledTop = liveTop(settledId);
+      const home = rects.get(active.id);
+      const atHome = home !== undefined && pointer.y >= home.top && pointer.y <= home.bottom;
+      if (settledTop !== undefined && pointer.y >= settledTop && !atHome)
+        return [{ id: settledId }];
+    }
+    return [{ id: active.id }];
   };
 }
 
@@ -341,7 +351,7 @@ export function createSidebarSortingStrategy(input: {
         active.kind === "thread" &&
         active.group === item.group &&
         active.section === item.section &&
-        target.group !== item.group &&
+        (target.section !== item.section || target.group !== item.group) &&
         !items.some(
           (other) =>
             other.kind === "thread" &&

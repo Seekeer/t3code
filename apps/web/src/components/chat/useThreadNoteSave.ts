@@ -2,7 +2,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { normalizeThreadNote, type ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { normalizeThreadNote } from "@t3tools/contracts/threadNote";
 import { msg, useMessages } from "gt-react";
 import { useRef } from "react";
 

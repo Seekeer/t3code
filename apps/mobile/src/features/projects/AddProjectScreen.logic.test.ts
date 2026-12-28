@@ -1,6 +1,6 @@
 import { resolveAddProjectEnvironment } from "@t3tools/client-runtime/operations/projects";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { chooserDraftKey, resolveProjectFolderReLinkSeed } from "./AddProjectScreen.logic";

@@ -1,11 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  normalizeThreadNote,
-  THREAD_NOTE_MAX_LENGTH,
-  type EnvironmentId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { normalizeThreadNote, THREAD_NOTE_MAX_LENGTH } from "@t3tools/contracts/threadNote";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
 import { useState } from "react";

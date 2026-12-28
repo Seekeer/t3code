@@ -9,7 +9,7 @@ import {
   canNavigateUp,
   getBrowseParentPath,
 } from "@t3tools/client-runtime/state/projects";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg, useGT, useMessages } from "gt-react";
 import { CornerLeftUpIcon, FolderIcon } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";

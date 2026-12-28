@@ -2,6 +2,7 @@ import {
   clerkFrontendApiHostnameFromPublishableKey,
   relayClerkTokenOptions,
 } from "@t3tools/shared/relayAuth";
+import type { TelemetryTier } from "@t3tools/contracts/settings";
 import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 import * as Schema from "effect/Schema";
 
@@ -47,6 +48,24 @@ export function resolveCloudPublicConfig(): CloudPublicConfig {
     relayUrl: normalizeSecureRelayUrl(relayUrl ?? ""),
   };
 }
+
+// Fork: relay traces are never exported, so this level only decides whether connections carry
+// this browser's device ID and Labs names. Unknown until it loads, and nothing is sent until then.
+let clientTelemetryTier: TelemetryTier | null = null;
+
+export function setClientTelemetryTier(tier: TelemetryTier | null): void {
+  clientTelemetryTier = tier;
+}
+
+export const getClientTelemetryTier = () => clientTelemetryTier;
+
+// The settings store imports the connection modules, so it registers its reader here instead.
+let readClientLabs: () => ReadonlyArray<string> = () => [];
+export function setClientLabsReader(read: () => ReadonlyArray<string>): void {
+  readClientLabs = read;
+}
+/** Names of the Labs toggles that are on in this browser, sent to hosts at Full only. */
+export const getClientLabs = () => (clientTelemetryTier === "full" ? readClientLabs() : []);
 
 export function hasCloudPublicConfig(config = resolveCloudPublicConfig()): boolean {
   if (!config.clerkPublishableKey || !config.clerkJwtTemplate || !config.relayUrl) {

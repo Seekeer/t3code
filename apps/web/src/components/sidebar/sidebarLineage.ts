@@ -1,6 +1,7 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { isSidebarListedLineage, sidebarParentThreadId, type ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isSidebarListedLineage, sidebarParentThreadId } from "@t3tools/contracts/orchestrationV2";
 import { LEADING_ORDER_TIER, pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
 import type { SidebarInsertionEdge } from "../Sidebar.logic";
 

@@ -1,9 +1,6 @@
-import {
-  AuthOrchestrationOperateScope,
-  normalizeThreadNote,
-  THREAD_NOTE_MAX_LENGTH,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { normalizeThreadNote, THREAD_NOTE_MAX_LENGTH } from "@t3tools/contracts/threadNote";
 import { PencilIcon, SendHorizonalIcon, StickyNoteIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";

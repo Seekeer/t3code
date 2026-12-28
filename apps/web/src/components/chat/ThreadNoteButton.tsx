@@ -1,10 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  normalizeThreadNote,
-  THREAD_NOTE_MAX_LENGTH,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { normalizeThreadNote, THREAD_NOTE_MAX_LENGTH } from "@t3tools/contracts/threadNote";
+import * as Atom from "effect/reactivity/Atom";
 import { T, useGT } from "gt-react";
 import { StickyNoteIcon } from "lucide-react";
 import { useRef, useState } from "react";
